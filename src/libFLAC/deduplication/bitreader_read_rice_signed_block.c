@@ -107,6 +107,11 @@ incomplete_msbs:
 			msbs += x;
 			x = ucbits = 0;
 
+			/* Keep the tail path consistent with the fast path: a Rice
+			 * quotient that cannot fit in the decoded sample is invalid. */
+			if(msbs > limit)
+				return false;
+
 			if(0) {
 incomplete_lsbs:
 				br->consumed_bits = 0;
