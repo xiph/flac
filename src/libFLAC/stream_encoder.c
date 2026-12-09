@@ -2567,6 +2567,76 @@ FLAC_API FLAC__bool FLAC__stream_encoder_process(FLAC__StreamEncoder *encoder, c
 	return true;
 }
 
+static FLAC__bool interleaved_in_range_(const FLAC__int32 *flac_restrict src, uint32_t count, FLAC__int32 sample_min, FLAC__int32 sample_max)
+{
+	uint32_t x;
+	uint32_t invalid = 0; /* Use a 32-bit accumulator for MSVC vectorization. */
+
+	/* Accumulate failures without an early exit so the loop can vectorize. */
+	for(x = 0; x < count; x++) {
+		invalid |= (src[x] < sample_min) | (sample_max < src[x]);
+	}
+	return invalid == 0;
+}
+
+static inline void deinterleave_n_(FLAC__int32 *const signal[], const FLAC__int32 *flac_restrict src, uint32_t first, uint32_t frames, const uint32_t channels)
+{
+	FLAC__int32 *dest[FLAC__MAX_CHANNELS];
+	size_t x; /* 64-bit index: a wrapping 32-bit x * channels blocks GCC's vectorizer */
+	uint32_t c;
+
+	for(c = 0; c < channels; c++) {
+		dest[c] = signal[c] + first;
+	}
+
+	for(x = 0; x < frames; x++) {
+		for(c = 0; c < FLAC__MAX_CHANNELS; c++) {
+			if(c < channels) {
+				dest[c][x] = src[x * channels + c];
+			}
+		}
+	}
+}
+
+static void deinterleave_(FLAC__int32 *const signal[], const FLAC__int32 *flac_restrict src, uint32_t first, uint32_t frames, uint32_t channels)
+{
+#if FLAC__MAX_CHANNELS != 8
+#error "Update the deinterleave switch for FLAC__MAX_CHANNELS"
+#endif
+
+	FLAC__ASSERT(channels >= 1 && channels <= FLAC__MAX_CHANNELS);
+
+	/* Pass literal channel counts so the compiler can specialize each copy loop. */
+	switch(channels) {
+		case 1:
+			deinterleave_n_(signal, src, first, frames, 1);
+			break;
+		case 2:
+			deinterleave_n_(signal, src, first, frames, 2);
+			break;
+		case 3:
+			deinterleave_n_(signal, src, first, frames, 3);
+			break;
+		case 4:
+			deinterleave_n_(signal, src, first, frames, 4);
+			break;
+		case 5:
+			deinterleave_n_(signal, src, first, frames, 5);
+			break;
+		case 6:
+			deinterleave_n_(signal, src, first, frames, 6);
+			break;
+		case 7:
+			deinterleave_n_(signal, src, first, frames, 7);
+			break;
+		case 8:
+			deinterleave_n_(signal, src, first, frames, 8);
+			break;
+		default:
+			break;
+	}
+}
+
 FLAC_API FLAC__bool FLAC__stream_encoder_process_interleaved(FLAC__StreamEncoder *encoder, const FLAC__int32 buffer[], uint32_t samples)
 {
 	uint32_t i, j, k, channel;
@@ -2587,19 +2657,35 @@ FLAC_API FLAC__bool FLAC__stream_encoder_process_interleaved(FLAC__StreamEncoder
 	if(encoder->protected_->state != FLAC__STREAM_ENCODER_OK)
 		return false;
 
+	if(samples == 0)
+		return true;
+
 	j = k = 0;
 	do {
 		if(encoder->protected_->verify)
 			append_to_verify_fifo_interleaved_(&encoder->private_->verify.input_fifo, buffer, j, channels, flac_min(blocksize+OVERREAD_-encoder->private_->current_sample_number, samples-j));
 
-			/* "i <= blocksize" to overread 1 sample; see comment in OVERREAD_ decl */
-		for(i = encoder->private_->current_sample_number; i <= blocksize && j < samples; i++, j++) {
-			for(channel = 0; channel < channels; channel++){
-				if(buffer[k] < sample_min || buffer[k] > sample_max){
-					encoder->protected_->state = FLAC__STREAM_ENCODER_CLIENT_ERROR;
-					return false;
+		/* "i <= blocksize" to overread 1 sample; see comment in OVERREAD_ decl */
+		i = encoder->private_->current_sample_number;
+		{
+			const uint32_t frames = flac_min(blocksize + 1 - i, samples - j);
+			if(interleaved_in_range_(buffer + k, frames * channels, sample_min, sample_max)) {
+				deinterleave_(encoder->private_->threadtask[0]->integer_signal, buffer + k, i, frames, channels);
+				i += frames;
+				j += frames;
+				k += frames * channels;
+			}
+			else {
+				/* An out-of-range sample: the original per-sample loop stores up to it and fails there */
+				for(; i <= blocksize && j < samples; i++, j++) {
+					for(channel = 0; channel < channels; channel++) {
+						if(buffer[k] < sample_min || buffer[k] > sample_max) {
+							encoder->protected_->state = FLAC__STREAM_ENCODER_CLIENT_ERROR;
+							return false;
+						}
+						encoder->private_->threadtask[0]->integer_signal[channel][i] = buffer[k++];
+					}
 				}
-				encoder->private_->threadtask[0]->integer_signal[channel][i] = buffer[k++];
 			}
 		}
 		encoder->private_->current_sample_number = i;
