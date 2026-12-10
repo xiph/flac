@@ -304,8 +304,14 @@ static FLAC__bool read_from_wave_(foreign_metadata_t *fm, FILE *f, const char **
 				return false;
 			}
 			/* check if pad byte needed */
-			if(ds64_data_size & 1)
+			if(ds64_data_size & 1) {
+				/* @@@ [2^63 limit] */
+				if(ds64_data_size >= FLAC__OFF_T_MAX) {
+					if(error) *error = "RF64 file too large (r09)";
+					return false;
+				}
 				ds64_data_size++;
+			}
 			/* @@@ [2^63 limit] */
 			if(ds64_data_size < 0) {
 				if(error) *error = "RF64 file too large (r09)";
