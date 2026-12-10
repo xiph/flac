@@ -215,15 +215,30 @@ void FLAC__ogg_decoder_aspect_set_defaults(FLAC__OggDecoderAspect *aspect)
 {
 	aspect->use_first_serial_number = true;
 	aspect->decode_chained_stream = false;
+	/* serial_number is only consumed by ogg_stream_init() on the next
+	 * init, where 0 is the fresh-decoder value; no libogg state exists here */
+	aspect->serial_number = 0;
 }
 
 void FLAC__ogg_decoder_aspect_flush(FLAC__OggDecoderAspect *aspect)
 {
+	FLAC__bool read_ahead = aspect->decode_chained_stream && !aspect->is_seeking &&
+		aspect->current_linknumber_advance_read > aspect->current_linknumber;
 	(void)ogg_stream_reset(&aspect->stream_state);
 	(void)ogg_sync_reset(&aspect->sync_state);
 	aspect->end_of_stream = false;
 	aspect->have_working_page = false;
 	aspect->end_of_link = false;
+	if(read_ahead) {
+		/* The Ogg layer read past the current link's EOS into the next
+		 * link; return to the FLAC parser's link so pages re-fed from
+		 * there are accepted again. Seeking already adjusted the link
+		 * numbers and serial, so it must not roll back. */
+		aspect->current_linknumber_advance_read = aspect->current_linknumber;
+		aspect->serial_number = aspect->linkdetails[aspect->current_linknumber].serial_number;
+		(void)ogg_stream_reset_serialno(&aspect->stream_state, aspect->serial_number);
+		aspect->need_serial_number = true;
+	}
 }
 
 void FLAC__ogg_decoder_aspect_reset(FLAC__OggDecoderAspect *aspect)
@@ -232,8 +247,14 @@ void FLAC__ogg_decoder_aspect_reset(FLAC__OggDecoderAspect *aspect)
 	aspect->current_linknumber = 0;
 	aspect->current_linknumber_advance_read = 0;
 
-	if(aspect->use_first_serial_number || aspect->decode_chained_stream)
+	if(aspect->use_first_serial_number || aspect->decode_chained_stream) {
 		aspect->need_serial_number = true;
+		/* Drop the previous stream's serial so its pages are not
+		 * accepted before the next header page; an explicitly set
+		 * serial number is kept, as on a fresh decoder */
+		aspect->serial_number = 0;
+		(void)ogg_stream_reset_serialno(&aspect->stream_state, aspect->serial_number);
+	}
 
 	aspect->beginning_of_link = true;
 	aspect->bos_flag_seen = false;
