@@ -593,7 +593,10 @@ static FLAC__bool parse_double_(const FLAC__StreamMetadata_VorbisComment_Entry *
 	if(0 == q)
 		return false;
 	q++;
-	safe_strncpy(s, q, local_min(sizeof(s), (size_t) (entry->length - (q-p))));
+	/* safe_strncpy() takes the size of the destination buffer, so the number
+	 * of value bytes plus room for the terminating NUL
+	 */
+	safe_strncpy(s, q, local_min(sizeof(s), (size_t) (entry->length - (q-p)) + 1));
 
 	v = strtod(s, &end);
 	if(end == s)
