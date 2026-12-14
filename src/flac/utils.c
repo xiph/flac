@@ -389,7 +389,9 @@ FLAC__bool flac__utils_canonicalize_skip_until_specification(utils__SkipUntilSpe
 	FLAC__ASSERT(0 != spec);
 	if(!spec->value_is_samples) {
 		double samples = spec->value.seconds * (double)sample_rate;
-		if(samples >= (double)INT64_MAX || samples <= (double)INT64_MIN)
+		/* written so that NaN is rejected too, which is the result of
+		 * a timecode that overflowed to infinity and a sample rate of 0 */
+		if(!(samples < (double)INT64_MAX && samples > (double)INT64_MIN))
 			return false;
 		spec->value.samples = (FLAC__int64)(samples);
 		spec->value_is_samples = true;

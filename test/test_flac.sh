@@ -775,6 +775,28 @@ if [ $has_ogg = yes ] ; then
 	#@@@test_skip_until ogg ogg
 fi
 
+#
+# a timecode that overflows to infinity, with a sample rate of 0, must
+# give an error instead of an undefined conversion to a sample number
+#
+
+huge_timecode="0:`printf '%400s' '' | tr ' ' 9`"
+run_flac $raw_eopt --sample-rate=0 -o z50c.sr0.flac 50c.raw || die "ERROR generating FLAC file with sample rate 0"
+for opt in skip until ; do
+	echo $ECHO_N "testing --$opt=<huge timecode> with sample rate 0 (encode)... " $ECHO_C
+	exit_code=0
+	run_flac $raw_eopt --sample-rate=0 --$opt=$huge_timecode -o z50c.sr0.$opt.flac 50c.raw || exit_code=$?
+	[ $exit_code = 1 ] || die "ERROR: expected exit code 1, got $exit_code"
+	echo OK
+
+	echo $ECHO_N "testing --$opt=<huge timecode> with sample rate 0 (decode)... " $ECHO_C
+	exit_code=0
+	run_flac $raw_dopt --$opt=$huge_timecode -o z50c.sr0.$opt.raw z50c.sr0.flac || exit_code=$?
+	[ $exit_code = 1 ] || die "ERROR: expected exit code 1, got $exit_code"
+	echo OK
+done
+rm -f z50c.sr0.flac z50c.sr0.skip.flac z50c.sr0.until.flac z50c.sr0.skip.raw z50c.sr0.until.raw
+
 echo "testing seek extremes:"
 
 run_flac --verify --force --no-padding --force-raw-format --endian=big --sign=signed --sample-rate=44100 --bps=16 --channels=2 --blocksize=576 noise.raw || die "ERROR generating FLAC file"
