@@ -1720,7 +1720,13 @@ FLAC__bool EncoderSession_init_encoder(EncoderSession *e, encode_options_t optio
 			 * specified.
 			 */
 			for(i = 0; i < options.num_pictures; i++) {
-				FLAC__StreamMetadata *pic = FLAC__metadata_object_clone(options.pictures[i]);
+				FLAC__StreamMetadata *pic;
+				if(flac_decoder_data->num_metadata_blocks >= sizeof(flac_decoder_data->metadata_blocks)/sizeof(flac_decoder_data->metadata_blocks[0])) {
+					flac__utils_printf(stderr, 1, "%s: ERROR too many metadata blocks to add PICTURE block\n", e->inbasefilename);
+					static_metadata_clear(&static_metadata);
+					return false;
+				}
+				pic = FLAC__metadata_object_clone(options.pictures[i]);
 				if(0 == pic) {
 					flac__utils_printf(stderr, 1, "%s: ERROR allocating memory for PICTURE block\n", e->inbasefilename);
 					static_metadata_clear(&static_metadata);
