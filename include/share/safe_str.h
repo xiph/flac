@@ -46,8 +46,8 @@ safe_strncat(char *dest, const char *src, size_t dest_size)
 	if (dest_size < 1)
 		return dest;
 
-	/* Assume dist has space for a term character .. */
-	ret = strncat(dest, src, dest_size - strlen (dest));
+	/* Leave room for the terminating character .. */
+	ret = strncat(dest, src, dest_size - strlen(dest) - 1);
 	/* .. but set it explicitly. */
 	dest [dest_size - 1] = 0;
 
