@@ -807,8 +807,8 @@ rm noise.flac z.wav
 # the fixed-size bucket array can hold
 
 echo $ECHO_N "testing --analyze --residual-gnuplot with many distinct residuals... " $ECHO_C
-# only bytes 1-127 are written, because awk's %c is not portable for 0 and above 127
-LC_ALL=C awk 'BEGIN { srand(1); for (i = 0; i < 150000; i++) printf "%c%c%c", 1 + int(rand() * 127), 1 + int(rand() * 127), 1 + int(rand() * 127) }' > analyze24.raw || die "ERROR generating analyze24.raw"
+# Perl pack writes exact 24-bit bytes without awk percent-c portability issues.
+perl -e 'srand(1); for (1..150000) { $v = int(rand(1048576)) + 7864320; print pack("C3", $v >> 16, ($v >> 8) & 255, $v & 255) }' > analyze24.raw || die "ERROR generating analyze24.raw"
 run_flac --force --force-raw-format --endian=big --sign=unsigned --sample-rate=44100 --bps=24 --channels=1 -0 -o analyze24.flac analyze24.raw || die "ERROR generating FLAC file analyze24.flac"
 run_flac --analyze --residual-gnuplot -f analyze24.flac > /dev/null || die "ERROR in --analyze --residual-gnuplot of analyze24.flac"
 # the overall distribution, the first block of file "all", must count every residual in the per-subframe files
