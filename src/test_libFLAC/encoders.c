@@ -498,12 +498,76 @@ static FLAC__bool test_stream_encoder(Layer layer, FLAC__bool is_ogg)
 	return true;
 }
 
+static FLAC__StreamEncoderInitStatus init_stream_encoder_null_meta_(FLAC__StreamEncoder *encoder, FLAC__bool is_ogg)
+{
+#if FLAC__HAS_OGG
+	if(is_ogg)
+		return FLAC__stream_encoder_init_ogg_stream(encoder, /*read_callback=*/NULL, stream_encoder_write_callback_, /*seek_callback=*/NULL, /*tell_callback=*/NULL, /*metadata_callback=*/NULL, /*client_data=*/NULL);
+#else
+	(void)is_ogg;
+#endif
+	return FLAC__stream_encoder_init_stream(encoder, stream_encoder_write_callback_, /*seek_callback=*/NULL, /*tell_callback=*/NULL, /*metadata_callback=*/NULL, /*client_data=*/NULL);
+}
+
+static FLAC__bool test_stream_encoder_null_metadata_(FLAC__bool is_ogg)
+{
+	FLAC__StreamEncoder *encoder;
+	FLAC__StreamMetadata *padding;
+	FLAC__StreamMetadata *null_only[1] = { NULL };
+	FLAC__StreamMetadata *with_null[2];
+	FLAC__StreamEncoderInitStatus init_status;
+
+	printf("testing FLAC__stream_encoder_init_%sstream() with NULL metadata entry... ", is_ogg ? "ogg_" : "");
+
+	if(NULL == (encoder = FLAC__stream_encoder_new()))
+		return die_("FLAC__stream_encoder_new() failed");
+
+	if(!FLAC__stream_encoder_set_metadata(encoder, null_only, 1)) {
+		FLAC__stream_encoder_delete(encoder);
+		return die_("FLAC__stream_encoder_set_metadata() failed for {NULL}");
+	}
+
+	init_status = init_stream_encoder_null_meta_(encoder, is_ogg);
+	if(init_status != FLAC__STREAM_ENCODER_INIT_STATUS_INVALID_METADATA) {
+		FLAC__stream_encoder_delete(encoder);
+		return die_("expected FLAC__STREAM_ENCODER_INIT_STATUS_INVALID_METADATA for {NULL}");
+	}
+
+	padding = FLAC__metadata_object_new(FLAC__METADATA_TYPE_PADDING);
+	if(NULL == padding) {
+		FLAC__stream_encoder_delete(encoder);
+		return die_("FLAC__metadata_object_new(PADDING) failed");
+	}
+	with_null[0] = padding;
+	with_null[1] = NULL;
+
+	if(!FLAC__stream_encoder_set_metadata(encoder, with_null, 2)) {
+		FLAC__metadata_object_delete(padding);
+		FLAC__stream_encoder_delete(encoder);
+		return die_("FLAC__stream_encoder_set_metadata() failed for {padding, NULL}");
+	}
+
+	init_status = init_stream_encoder_null_meta_(encoder, is_ogg);
+
+	FLAC__metadata_object_delete(padding);
+	FLAC__stream_encoder_delete(encoder);
+
+	if(init_status != FLAC__STREAM_ENCODER_INIT_STATUS_INVALID_METADATA)
+		return die_("expected FLAC__STREAM_ENCODER_INIT_STATUS_INVALID_METADATA for {padding, NULL}");
+
+	printf("OK\n");
+	return true;
+}
+
 FLAC__bool test_encoders(void)
 {
 	FLAC__bool is_ogg = false;
 
 	while(1) {
 		init_metadata_blocks_();
+
+		if(!test_stream_encoder_null_metadata_(is_ogg))
+			return false;
 
 		if(!test_stream_encoder(LAYER_STREAM, is_ogg))
 			return false;

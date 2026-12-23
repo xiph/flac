@@ -828,6 +828,14 @@ static FLAC__StreamEncoderInitStatus init_stream_internal_(
 	if(encoder->protected_->min_residual_partition_order >= encoder->protected_->max_residual_partition_order)
 		encoder->protected_->min_residual_partition_order = encoder->protected_->max_residual_partition_order;
 
+	/* reject NULL metadata array or NULL metadata block entries before mutating state */
+	if(0 == encoder->protected_->metadata && encoder->protected_->num_metadata_blocks > 0)
+		return FLAC__STREAM_ENCODER_INIT_STATUS_INVALID_METADATA;
+	for(i = 0; i < encoder->protected_->num_metadata_blocks; i++) {
+		if(0 == encoder->protected_->metadata[i])
+			return FLAC__STREAM_ENCODER_INIT_STATUS_INVALID_METADATA;
+	}
+
 #if FLAC__HAS_OGG
 	/* drop any seektable for ogg */
 	if(is_ogg && 0 != encoder->protected_->metadata && encoder->protected_->num_metadata_blocks > 0) {
