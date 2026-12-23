@@ -2286,6 +2286,20 @@ FLAC__bool test_metadata_object(void)
 	FLAC__metadata_object_delete(block);
 	printf("OK\n");
 
+	printf("testing FLAC__metadata_object_set_raw() with length > INT32_MAX... ");
+	{
+		/* A length above INT32_MAX must be rejected, not wrap to a
+		 * negative value internally. */
+		FLAC__byte raw[] = {0x81, 0, 0, 4, 0, 0, 0, 0}; /* last-block PADDING, 4 bytes */
+		FLAC__StreamMetadata *raw_block = FLAC__metadata_object_set_raw(raw, 0x80000008u);
+		if(0 != raw_block) {
+			printf("FAILED, expected NULL\n");
+			if(0 != raw_block)
+				FLAC__metadata_object_delete(raw_block);
+			return false;
+		}
+	}
+	printf("OK\n");
 
 	return true;
 }
