@@ -97,7 +97,7 @@ static FLAC__bool compare_data_(FILE *fin, FILE *fout, size_t size, const char *
 	return true;
 }
 
-static FLAC__bool append_block_(foreign_metadata_t *fm, FLAC__off_t offset, FLAC__uint32 size, const char **error)
+static FLAC__bool append_block_(foreign_metadata_t *fm, FLAC__off_t offset, FLAC__uint64 size, const char **error)
 {
 	foreign_block_t *fb;
 	if(size >= ((1u << FLAC__STREAM_METADATA_LENGTH_LEN) - FLAC__STREAM_METADATA_APPLICATION_ID_LEN/8)) {
@@ -107,7 +107,7 @@ static FLAC__bool append_block_(foreign_metadata_t *fm, FLAC__off_t offset, FLAC
 	fb = safe_realloc_nofree_muladd2_(fm->blocks, sizeof(foreign_block_t), /*times (*/fm->num_blocks, /*+*/1/*)*/);
 	if(fb) {
 		fb[fm->num_blocks].offset = offset;
-		fb[fm->num_blocks].size = size;
+		fb[fm->num_blocks].size = (FLAC__uint32)size;
 		fm->num_blocks++;
 		fm->blocks = fb;
 		return true;
@@ -132,7 +132,7 @@ static FLAC__bool read_from_aiff_(foreign_metadata_t *fm, FILE *f, const char **
 		return false;
 	eof_offset = (FLAC__off_t)8 + (FLAC__off_t)unpack32be_(buffer+4);
 	while(!feof(f)) {
-		FLAC__uint32 size;
+		FLAC__uint64 size;
 		if((offset = ftello(f)) < 0) {
 			if(error) *error = "ftello() error (003)";
 			return false;
@@ -184,10 +184,10 @@ static FLAC__bool read_from_aiff_(foreign_metadata_t *fm, FILE *f, const char **
 			 * done and cast in stone.
 			 */
 		}
-		if(!append_block_(fm, offset, 8 + (memcmp(buffer, "SSND", 4)? size : 8 + fm->ssnd_offset_size), error))
+		if(!append_block_(fm, offset, 8 + (memcmp(buffer, "SSND", 4)? size : (FLAC__uint64)8 + fm->ssnd_offset_size), error))
 			return false;
 		/* skip to next chunk */
-		if(fseeko(f, size, SEEK_CUR) < 0) {
+		if(fseeko(f, (FLAC__off_t)size, SEEK_CUR) < 0) {
 			if(error) *error = "invalid AIFF file: seek error (011)";
 			return false;
 		}
@@ -275,7 +275,7 @@ static FLAC__bool read_from_wave_(foreign_metadata_t *fm, FILE *f, const char **
 				return false;
 			}
 		}
-		if(!append_block_(fm, offset, 8 + (memcmp(buffer, "data", 4)? size : 0), error))
+		if(!append_block_(fm, offset, (FLAC__uint64)(8 + (memcmp(buffer, "data", 4)? size : 0)), error))
 			return false;
 		/* parse ds64 chunk if necessary */
 		if(fm->is_rf64 && fm->num_blocks == 2) {
@@ -426,7 +426,7 @@ static FLAC__bool read_from_wave64_(foreign_metadata_t *fm, FILE *f, const char 
 			}
 			fm->audio_block = fm->num_blocks;
 		}
-		if(!append_block_(fm, offset, memcmp(buffer, "\x64\x61\x74\x61\xF3\xAC\xD3\x11\x8C\xD1\x00\xC0\x4F\x8E\xDB\x8A", 16)? (FLAC__uint32)size : 16+8, error))
+		if(!append_block_(fm, offset, memcmp(buffer, "\x64\x61\x74\x61\xF3\xAC\xD3\x11\x8C\xD1\x00\xC0\x4F\x8E\xDB\x8A", 16)? size : 16+8, error))
 			return false;
 		/* skip to next chunk */
 		if(fseeko(f, size-24, SEEK_CUR) < 0) {
