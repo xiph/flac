@@ -909,6 +909,12 @@ FLAC_API FLAC__bool FLAC__metadata_object_application_set_data(FLAC__StreamMetad
 	FLAC__ASSERT(object->type == FLAC__METADATA_TYPE_APPLICATION);
 	FLAC__ASSERT((data != NULL && length > 0) || (data == NULL && length == 0 && copy == false));
 
+	/* The block length is a 24-bit field; reject data that cannot fit
+	 * instead of wrapping object->length (cf. seektable_resize_points). */
+	if ((FLAC__uint64)length + FLAC__STREAM_METADATA_APPLICATION_ID_LEN / 8 >=
+	    (1u << FLAC__STREAM_METADATA_LENGTH_LEN))
+		return false;
+
 	save = object->data.application.data;
 
 	/* do the copy first so that if we fail we leave the object untouched */
@@ -1841,6 +1847,12 @@ FLAC_API FLAC__bool FLAC__metadata_object_picture_set_data(FLAC__StreamMetadata 
 	FLAC__ASSERT(object != NULL);
 	FLAC__ASSERT(object->type == FLAC__METADATA_TYPE_PICTURE);
 	FLAC__ASSERT((data != NULL && length > 0) || (data == NULL && length == 0 && copy == false));
+
+	/* The block length is a 24-bit field; reject data that cannot fit
+	 * instead of wrapping object->length (cf. seektable_resize_points). */
+	if ((FLAC__uint64)object->length - object->data.picture.data_length + length >=
+	    (1u << FLAC__STREAM_METADATA_LENGTH_LEN))
+		return false;
 
 	old = object->data.picture.data;
 
