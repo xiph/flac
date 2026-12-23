@@ -641,6 +641,17 @@ FLAC__bool test_metadata_object(void)
 	FLAC__metadata_object_delete(blockcopy);
 	printf("OK\n");
 
+	printf("testing FLAC__metadata_object_application_set_data(oversized)... ");
+	if(FLAC__metadata_object_application_set_data(block, dummydata, 0xFFFFFFFCu, true/*copy*/)) {
+		printf("FAILED, returned true\n");
+		return false;
+	}
+	if(block->length != expected_length) {
+		printf("FAILED, length changed, expected %u, got %u\n", expected_length, block->length);
+		return false;
+	}
+	printf("OK\n");
+
 	printf("testing FLAC__metadata_object_application_set_data(own)... ");
 	if(!FLAC__metadata_object_application_set_data(block, make_dummydata_(dummydata, sizeof(dummydata)), sizeof(dummydata), false/*own*/)) {
 		printf("FAILED, returned false\n");
