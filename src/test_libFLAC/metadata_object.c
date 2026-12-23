@@ -943,6 +943,33 @@ FLAC__bool test_metadata_object(void)
 	if(!check_seektable_(block, seekpoints, seekpoint_array))
 		return false;
 
+	printf("testing FLAC__metadata_object_seektable_template_append_placeholders() overflow... ");
+	if(FLAC__metadata_object_seektable_template_append_placeholders(block, UINT32_MAX)) {
+		printf("FAILED, expected false on uint32_t overflow\n");
+		return false;
+	}
+	if(!check_seektable_(block, seekpoints, seekpoint_array))
+		return false;
+
+	printf("testing FLAC__metadata_object_seektable_template_append_spaced_points() overflow... ");
+	if(FLAC__metadata_object_seektable_template_append_spaced_points(block, UINT32_MAX, 30)) {
+		printf("FAILED, expected false on uint32_t overflow\n");
+		return false;
+	}
+	if(!check_seektable_(block, seekpoints, seekpoint_array))
+		return false;
+
+	{
+		FLAC__uint64 dummy_points[1] = { 0 };
+		printf("testing FLAC__metadata_object_seektable_template_append_points() overflow... ");
+		if(FLAC__metadata_object_seektable_template_append_points(block, dummy_points, UINT32_MAX)) {
+			printf("FAILED, expected false on uint32_t overflow\n");
+			return false;
+		}
+		if(!check_seektable_(block, seekpoints, seekpoint_array))
+			return false;
+	}
+
 	printf("testing FLAC__metadata_object_delete()... ");
 	FLAC__metadata_object_delete(block);
 	printf("OK\n");

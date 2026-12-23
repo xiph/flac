@@ -997,6 +997,9 @@ FLAC_API FLAC__bool FLAC__metadata_object_seektable_insert_point(FLAC__StreamMet
 	FLAC__ASSERT(object->type == FLAC__METADATA_TYPE_SEEKTABLE);
 	FLAC__ASSERT(point_num <= object->data.seek_table.num_points);
 
+	if (object->data.seek_table.num_points == UINT32_MAX)
+		return false;
+
 	if (!FLAC__metadata_object_seektable_resize_points(object, object->data.seek_table.num_points+1))
 		return false;
 
@@ -1037,9 +1040,12 @@ FLAC_API FLAC__bool FLAC__metadata_object_seektable_template_append_placeholders
 	FLAC__ASSERT(object != NULL);
 	FLAC__ASSERT(object->type == FLAC__METADATA_TYPE_SEEKTABLE);
 
-	if (num > 0)
+	if (num > 0) {
+		if (object->data.seek_table.num_points > UINT32_MAX - num)
+			return false;
 		/* WATCHOUT: we rely on the fact that growing the array adds PLACEHOLDERS at the end */
 		return FLAC__metadata_object_seektable_resize_points(object, object->data.seek_table.num_points + num);
+	}
 	else
 		return true;
 }
@@ -1052,6 +1058,9 @@ FLAC_API FLAC__bool FLAC__metadata_object_seektable_template_append_point(FLAC__
 	FLAC__ASSERT(object->type == FLAC__METADATA_TYPE_SEEKTABLE);
 
 	seek_table = &object->data.seek_table;
+
+	if (seek_table->num_points == UINT32_MAX)
+		return false;
 
 	if (!FLAC__metadata_object_seektable_resize_points(object, seek_table->num_points + 1))
 		return false;
@@ -1074,6 +1083,9 @@ FLAC_API FLAC__bool FLAC__metadata_object_seektable_template_append_points(FLAC_
 		uint32_t i, j;
 
 		i = seek_table->num_points;
+
+		if (seek_table->num_points > UINT32_MAX - num)
+			return false;
 
 		if (!FLAC__metadata_object_seektable_resize_points(object, seek_table->num_points + num))
 			return false;
@@ -1098,6 +1110,9 @@ FLAC_API FLAC__bool FLAC__metadata_object_seektable_template_append_spaced_point
 		uint32_t i, j;
 
 		i = seek_table->num_points;
+
+		if (seek_table->num_points > UINT32_MAX - num)
+			return false;
 
 		if (!FLAC__metadata_object_seektable_resize_points(object, seek_table->num_points + num))
 			return false;
@@ -1146,6 +1161,9 @@ FLAC_API FLAC__bool FLAC__metadata_object_seektable_template_append_spaced_point
 		}
 
 		i = seek_table->num_points;
+
+		if (seek_table->num_points > UINT32_MAX - (uint32_t)num)
+			return false;
 
 		if (!FLAC__metadata_object_seektable_resize_points(object, seek_table->num_points + (uint32_t)num))
 			return false;
