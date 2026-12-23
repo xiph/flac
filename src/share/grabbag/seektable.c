@@ -24,7 +24,9 @@
 #include "share/grabbag.h"
 #include "share/compat.h"
 #include "FLAC/assert.h"
-#include <stdlib.h> /* for atoi() */
+#include <errno.h>
+#include <math.h>
+#include <stdlib.h>
 #include <string.h>
 
 FLAC__bool grabbag__seektable_convert_specification_to_template(const char *spec, FLAC__bool only_explicit_placeholders, FLAC__uint64 total_samples_to_encode, uint32_t sample_rate, FLAC__StreamMetadata *seektable_template, FLAC__bool *spec_has_real_points)
@@ -52,8 +54,11 @@ FLAC__bool grabbag__seektable_convert_specification_to_template(const char *spec
 					if(0 != spec_has_real_points)
 						*spec_has_real_points = true;
 					if(!only_explicit_placeholders) {
-						const int n = (uint32_t)atoi(pt);
-						if(n > 0)
+						char *endptr;
+						FLAC__int64 n;
+						errno = 0;
+						n = (FLAC__int64)strtoll(pt, &endptr, 10);
+						if(errno == 0 && endptr > pt && *endptr == 'x' && n > 0 && n <= (FLAC__int64)UINT32_MAX)
 							if(!FLAC__metadata_object_seektable_template_append_spaced_points(seektable_template, (uint32_t)n, total_samples_to_encode))
 								return false;
 					}
@@ -64,9 +69,15 @@ FLAC__bool grabbag__seektable_convert_specification_to_template(const char *spec
 					if(0 != spec_has_real_points)
 						*spec_has_real_points = true;
 					if(!only_explicit_placeholders) {
-						const double sec = atof(pt);
-						if(sec > 0.0) {
-							uint32_t samples = (uint32_t)(sec * (double)sample_rate);
+						char *endptr;
+						const double sec = strtod(pt, &endptr);
+						if(endptr > pt && isfinite(sec) && sec > 0.0) {
+							const double samples_d = sec * (double)sample_rate;
+							uint32_t samples;
+							if(!isfinite(samples_d) || samples_d >= (double)UINT32_MAX)
+								samples = UINT32_MAX;
+							else
+								samples = (uint32_t)samples_d;
 							/* Restrict seekpoints to two per second of audio. */
 							samples = samples < sample_rate / 2 ? sample_rate / 2 : samples;
 							if(samples > 0) {
@@ -83,8 +94,12 @@ FLAC__bool grabbag__seektable_convert_specification_to_template(const char *spec
 					*spec_has_real_points = true;
 				if(!only_explicit_placeholders) {
 					char *endptr;
-					const FLAC__int64 n = (FLAC__int64)strtoll(pt, &endptr, 10);
+					FLAC__int64 n;
+					errno = 0;
+					n = (FLAC__int64)strtoll(pt, &endptr, 10);
 					if(
+						errno == 0 &&
+						n >= 0 &&
 						(n > 0 || (endptr > pt && *endptr == ';')) && /* is a valid number (extra check needed for "0") */
 						(total_samples_to_encode == 0 || (FLAC__uint64)n < total_samples_to_encode) /* number is not >= the known total_samples_to_encode */
 					)
