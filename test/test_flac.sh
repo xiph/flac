@@ -1300,6 +1300,19 @@ flac2flac input-SCVA.flac case04e "--no-padding -S 5x"
 # case 04f: on file with SEEKTABLE block and size-changing option specified, drop existing SEEKTABLE, new SEEKTABLE with default points
 #(already covered by case03c)
 
+echo $ECHO_N "Testing extreme seektable specifications (-S 1e20s, -S 9999999999x, -S -5)... " $ECHO_C
+rm -f out.flac out.meta
+run_flac -f -o out.flac --no-padding -S 1e20s "$testdatadir/input-VA.flac" || die "ERROR: -S 1e20s failed"
+run_flac -f -o out.flac --no-padding -S 9999999999x "$testdatadir/input-VA.flac" || die "ERROR: -S 9999999999x failed"
+rm -f out.flac
+dd if=/dev/zero bs=256 count=1 2>/dev/null | run_flac -f -o out.flac --no-padding --seekpoint=-5 --force-raw-format --endian=little --channels=1 --bps=16 --sample-rate=44100 --sign=signed - || die "ERROR: --seekpoint=-5 encode failed"
+run_metaflac --list --block-type=SEEKTABLE out.flac > out.meta || die "ERROR: metaflac failed"
+if grep -q "sample_number=18446744073709551611" out.meta ; then
+	die "ERROR: negative seekpoint was accepted"
+fi
+rm -f out.flac out.meta
+echo OK
+
 ############################################################################
 # test limiting minimum bitrate
 ############################################################################
