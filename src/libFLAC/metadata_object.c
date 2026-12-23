@@ -1922,14 +1922,20 @@ typedef struct {
 	FLAC__StreamMetadata *object;
 	FLAC__bool got_error;
         FLAC__byte *buffer;
-        FLAC__int32 length;
-	FLAC__int32 tell;
+        FLAC__int64 length;
+	FLAC__int64 tell;
 } set_raw_client_data;
 
 FLAC_API FLAC__StreamMetadata * FLAC__metadata_object_set_raw(FLAC__byte *buffer, FLAC__uint32 length)
 {
 	set_raw_client_data cd;
 	FLAC__StreamDecoder * decoder;
+
+	/* A metadata block is at most a 4-byte header plus a 24-bit length;
+	 * reject anything larger before it can overflow the signed length
+	 * used by the read callback below. */
+	if(length > FLAC__STREAM_METADATA_HEADER_LENGTH + ((1u << 24) - 1))
+		return 0;
 
 	cd.buffer = buffer;
 	cd.length = length;
@@ -1989,8 +1995,8 @@ FLAC__StreamDecoderReadStatus read_callback_(const FLAC__StreamDecoder *decoder,
 		return FLAC__STREAM_DECODER_READ_STATUS_END_OF_STREAM;
 	}
 	else {
-		if((FLAC__int32)(*bytes) > (cd->length - cd->tell))
-			*bytes = cd->length - cd->tell;
+		if((FLAC__int64)(*bytes) > (cd->length - cd->tell))
+			*bytes = (size_t)(cd->length - cd->tell);
 		memcpy(buffer, cd->buffer+cd->tell, *bytes);
 		cd->tell += *bytes;
 		return FLAC__STREAM_DECODER_READ_STATUS_CONTINUE;
