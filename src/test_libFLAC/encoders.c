@@ -210,6 +210,29 @@ static FLAC__bool test_stream_encoder(Layer layer, FLAC__bool is_ogg)
 		return die_s_("returned false", encoder);
 	printf("OK\n");
 
+	printf("testing FLAC__stream_encoder_set_apodization() with out-of-range part counts... ");
+	{
+		/* Part counts are parsed as floating-point literals; converting
+		 * these to int without range-checking is undefined behaviour
+		 * (caught by -fsanitize=float-cast-overflow). */
+		static const char * const specs[] = {
+			"partial_tukey(1e30)",
+			"partial_tukey(-1e30)",
+			"punchout_tukey(nan)",
+			"subdivide_tukey(1e30)",
+			"subdivide_tukey(-1e30)",
+			"partial_tukey(3/0.1/0.2)",
+			"punchout_tukey(3/0.2/0.2)",
+			"subdivide_tukey(3)"
+		};
+		uint32_t j;
+		for(j = 0; j < sizeof(specs) / sizeof(specs[0]); j++) {
+			if(!FLAC__stream_encoder_set_apodization(encoder, specs[j]))
+				return die_s_("returned false", encoder);
+		}
+	}
+	printf("OK\n");
+
 	printf("testing FLAC__stream_encoder_set_blocksize()... ");
 	if(!FLAC__stream_encoder_set_blocksize(encoder, streaminfo_.data.stream_info.min_blocksize))
 		return die_s_("returned false", encoder);

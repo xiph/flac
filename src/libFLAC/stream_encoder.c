@@ -1936,7 +1936,29 @@ FLAC_API FLAC__bool FLAC__stream_encoder_set_loose_mid_side_stereo(FLAC__StreamE
 	return true;
 }
 
-/*@@@@add to tests*/
+#ifndef FLAC__INTEGER_ONLY_LIBRARY
+/* Parse the part count of a partial_tukey()/punchout_tukey()/
+ * subdivide_tukey() specification.  The count is written as a
+ * floating-point literal, so converting it to FLAC__int32 without
+ * range-checking first is undefined behaviour for values such as
+ * "1e30", "-1e30" or "nan".  Clamp instead: anything below 2 (which
+ * includes NaN) behaves like the existing <= 1 fallback, and the
+ * count is capped at FLAC__MAX_APODIZATION_FUNCTIONS, the limit
+ * partial_tukey()/punchout_tukey() already impose through the
+ * apodization array (and which also keeps subdivide_tukey() from
+ * iterating to an absurd subdivision depth).
+ */
+static FLAC__int32 parse_apodization_parts_(const char *specification)
+{
+	const double parts = strtod(specification, 0);
+	if(!(parts >= 2.0))
+		return 1;
+	if(parts > (double)FLAC__MAX_APODIZATION_FUNCTIONS)
+		return FLAC__MAX_APODIZATION_FUNCTIONS;
+	return (FLAC__int32)parts;
+}
+#endif
+
 FLAC_API FLAC__bool FLAC__stream_encoder_set_apodization(FLAC__StreamEncoder *encoder, const char *specification)
 {
 	FLAC__ASSERT(0 != encoder);
@@ -1991,7 +2013,7 @@ FLAC_API FLAC__bool FLAC__stream_encoder_set_apodization(FLAC__StreamEncoder *en
 			}
 		}
 		else if(n>15   && 0 == strncmp("partial_tukey(", specification, 14)) {
-			FLAC__int32 tukey_parts = (FLAC__int32)strtod(specification+14, 0);
+			FLAC__int32 tukey_parts = parse_apodization_parts_(specification+14);
 			const char *si_1 = strchr(specification, '/');
 			FLAC__real overlap = si_1?flac_min((FLAC__real)strtod(si_1+1, 0),0.99f):0.1f;
 			FLAC__real overlap_units = 1.0f/(1.0f - overlap) - 1.0f;
@@ -2012,7 +2034,7 @@ FLAC_API FLAC__bool FLAC__stream_encoder_set_apodization(FLAC__StreamEncoder *en
 			}
 		}
 		else if(n>16   && 0 == strncmp("punchout_tukey(", specification, 15)) {
-			FLAC__int32 tukey_parts = (FLAC__int32)strtod(specification+15, 0);
+			FLAC__int32 tukey_parts = parse_apodization_parts_(specification+15);
 			const char *si_1 = strchr(specification, '/');
 			FLAC__real overlap = si_1?flac_min((FLAC__real)strtod(si_1+1, 0),0.99f):0.2f;
 			FLAC__real overlap_units = 1.0f/(1.0f - overlap) - 1.0f;
@@ -2033,7 +2055,7 @@ FLAC_API FLAC__bool FLAC__stream_encoder_set_apodization(FLAC__StreamEncoder *en
 			}
 		}
 		else if(n>17  && 0 == strncmp("subdivide_tukey(", specification, 16)){
-			FLAC__int32 parts = (FLAC__int32)strtod(specification+16, 0);
+			FLAC__int32 parts = parse_apodization_parts_(specification+16);
 			if(parts > 1){
 				const char *si_1 = strchr(specification, '/');
 				FLAC__real p = si_1?(FLAC__real)strtod(si_1+1, 0):5e-1;
