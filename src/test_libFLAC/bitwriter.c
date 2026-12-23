@@ -675,6 +675,17 @@ FLAC__bool test_bitwriter(void)
 	}
 	printf("capacity = %u\n", bw->capacity);
 
+	printf("testing oversized write_zeroes is rejected... ");
+	FLAC__bitwriter_clear(bw);
+	/* 0xffffffff bits must not wrap the capacity calculation in
+	 * bitwriter_grow_() and write past the buffer */
+	ok = !FLAC__bitwriter_write_zeroes(bw, 0xffffffffu) && TOTAL_BITS(bw) == 0;
+	printf("%s\n", ok?"OK":"FAILED");
+	if(!ok) {
+		FLAC__bitwriter_dump(bw, stdout);
+		return false;
+	}
+
 	printf("testing free... ");
 	FLAC__bitwriter_free(bw);
 	printf("OK\n");

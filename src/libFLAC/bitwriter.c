@@ -118,21 +118,27 @@ FLAC__bool bitwriter_grow_(FLAC__BitWriter *bw, uint32_t bits_to_add)
 	FLAC__ASSERT(0 != bw);
 	FLAC__ASSERT(0 != bw->buffer);
 
-	/* calculate total words needed to store 'bits_to_add' additional bits */
-	new_capacity = bw->words + ((bw->bits + bits_to_add + FLAC__BITS_PER_WORD - 1) / FLAC__BITS_PER_WORD);
+	/* calculate total words needed to store 'bits_to_add' additional bits;
+	 * use 64-bit arithmetic so a huge bits_to_add cannot wrap around and
+	 * bypass the max_capacity check below */
+	{
+		const uint64_t needed_capacity = (uint64_t)bw->words + (((uint64_t)bw->bits + bits_to_add + FLAC__BITS_PER_WORD - 1) / FLAC__BITS_PER_WORD);
 
-	/* it's possible (due to pessimism in the growth estimation that
-	 * leads to this call) that we don't actually need to grow
-	 */
-	if(bw->capacity >= new_capacity)
-		return true;
+		/* it's possible (due to pessimism in the growth estimation that
+		 * leads to this call) that we don't actually need to grow
+		 */
+		if(bw->capacity >= needed_capacity)
+			return true;
 
-	if(new_capacity > max_capacity)
+		if(needed_capacity > max_capacity)
 		/* Requested new capacity is larger than the largest possible metadata block,
 		 * which is also larger than the largest sane framesize. That means something
 		 * went very wrong somewhere and previous checks failed.
 		 * To prevent chrashing, give up */
-		return false;
+			return false;
+
+		new_capacity = (uint32_t)needed_capacity;
+	}
 
 	/* As reallocation can be quite expensive, grow exponentially */
 	if((new_capacity - bw->capacity) < (bw->capacity >> FLAC__BITWRITER_DEFAULT_GROW_FRACTION))
