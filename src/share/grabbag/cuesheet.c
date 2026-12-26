@@ -365,6 +365,10 @@ static FLAC__bool local__cuesheet_parse_(FILE *file, const char **error_message,
 					*error_message = "CD-DA INDEX number must be between 0 and 99, inclusive";
 					return false;
 				}
+				if(track->num_indices == 255) {
+					*error_message = "TRACK must not have more than 255 INDEX points";
+					return false;
+				}
 				/*@@@ search for duplicate track number? */
 				if(0 == (field = local__get_field_(&line, /*allow_quotes=*/false))) {
 					*error_message = "INDEX is missing an offset after the index number";

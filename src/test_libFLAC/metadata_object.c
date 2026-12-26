@@ -1872,6 +1872,21 @@ FLAC__bool test_metadata_object(void)
 		return false;
 	printf("OK\n");
 
+	printf("testing that a CUESHEET track can't have more than 255 indices... ");
+	if(!FLAC__metadata_object_cuesheet_track_resize_indices(blockcopy, 0, 255)) {
+		printf("FAILED, resizing to 255 returned false\n");
+		return false;
+	}
+	if(FLAC__metadata_object_cuesheet_track_insert_blank_index(blockcopy, 0, 255)) {
+		printf("FAILED, inserting index 256 returned true\n");
+		return false;
+	}
+	if(blockcopy->data.cue_sheet.tracks[0].num_indices != 255) {
+		printf("FAILED, track was changed\n");
+		return false;
+	}
+	printf("OK\n");
+
 	printf("testing FLAC__metadata_object_delete()... ");
 	FLAC__metadata_object_delete(blockcopy);
 	printf("OK\n");

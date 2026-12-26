@@ -1520,6 +1520,10 @@ FLAC_API FLAC__bool FLAC__metadata_object_cuesheet_track_resize_indices(FLAC__St
 
 	track = &object->data.cue_sheet.tracks[track_num];
 
+	/* num_indices is only 8 bits wide */
+	if (new_num_indices > 255)
+		return false;
+
 	if (track->indices == NULL) {
 		FLAC__ASSERT(track->num_indices == 0);
 		if (new_num_indices == 0)
