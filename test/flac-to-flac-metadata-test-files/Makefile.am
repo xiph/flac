@@ -40,6 +40,7 @@ EXTRA_DIST = \
 	input-SCVPAP.flac \
 	input-SVAUP.flac \
 	input-VA.flac \
+	sample-out-of-bounds.flac \
 	🤔.flac \
 	Prøve.flac \
 	שלום.flac \
