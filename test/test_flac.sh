@@ -1385,6 +1385,36 @@ if [ "$WIN32BUSYBOX" != "yes" ]; then
 	test_utf8_handling Prøve.flac
 fi
 
+############################################################################
+# test handling of samples exceeding the bit depth
+############################################################################
+
+# The file is a single frame encoded by libFLAC 1.1.0, which did not check the
+# range of its input. To recreate a frame found in an existing file, 2^24 was
+# subtracted from four samples of the left channel before encoding. The low 16
+# bits are correct, so the audio can be recovered.
+out_of_bounds_file="$testdatadir/sample-out-of-bounds.flac"
+out_of_bounds_error=FLAC__STREAM_DECODER_ERROR_STATUS_OUT_OF_BOUNDS
+
+echo $ECHO_N "Testing that samples exceeding the bit depth are an error... " $ECHO_C
+if output=$(flac${EXE} --silent --test "$out_of_bounds_file" 2>&1) ; then
+	die "ERROR: it should have failed but didn't"
+fi
+case "$output" in
+	*"$out_of_bounds_error"*) echo "OK" ;;
+	*) die "ERROR: it failed, but not with $out_of_bounds_error: $output" ;;
+esac
+
+# With --decode-through-errors flac exits with 0 even when audio was lost, so the
+# MD5 check is what shows whether the audio is complete.
+echo $ECHO_N "Testing that they are recovered with --decode-through-errors... " $ECHO_C
+output=$(flac${EXE} --silent --test --decode-through-errors "$out_of_bounds_file" 2>&1) || die "ERROR: it should have succeeded but didn't"
+case "$output" in
+	*"MD5 signature mismatch"*) die "ERROR: decoded audio does not match the MD5 signature" ;;
+	*"$out_of_bounds_error"*) echo "OK" ;;
+	*) die "ERROR: $out_of_bounds_error was not reported" ;;
+esac
+
 rm -f out.flac out.meta out1.meta
 
 #@@@ when metaflac handles ogg flac, duplicate flac2flac tests here

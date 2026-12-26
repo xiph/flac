@@ -461,7 +461,8 @@ typedef enum {
 	FLAC__STREAM_DECODER_ERROR_STATUS_OUT_OF_BOUNDS,
 	/**< The decoder encountered a otherwise valid frame in which
 	 *   the decoded samples exceeded the range offered by the stated
-	 *   bit depth. */
+	 *   bit depth. The frame is still passed to the write callback, with
+	 *   the offending samples wrapped to the stated bit depth. */
 
 	FLAC__STREAM_DECODER_ERROR_STATUS_MISSING_FRAME
 	/**< Two adjacent frames had frame numbers increasing by more than

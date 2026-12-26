@@ -96,6 +96,7 @@ static FLAC__bool read_subframe_verbatim_(FLAC__StreamDecoder *decoder, uint32_t
 static FLAC__bool read_residual_partitioned_rice_(FLAC__StreamDecoder *decoder, uint32_t predictor_order, uint32_t partition_order, FLAC__EntropyCodingMethod_PartitionedRiceContents *partitioned_rice_contents, FLAC__int32 *residual, FLAC__bool is_extended);
 static FLAC__bool read_zero_padding_(FLAC__StreamDecoder *decoder);
 static void       undo_channel_coding(FLAC__StreamDecoder *decoder);
+static FLAC__bool wrap_output_to_bps_(FLAC__StreamDecoder *decoder);
 static FLAC__bool read_callback_(FLAC__byte buffer[], size_t *bytes, void *client_data);
 #if FLAC__HAS_OGG
 static FLAC__StreamDecoderReadStatus read_callback_ogg_aspect_(const FLAC__StreamDecoder *decoder, FLAC__byte buffer[], size_t *bytes);
@@ -2454,22 +2455,11 @@ FLAC__bool read_frame_(FLAC__StreamDecoder *decoder, FLAC__bool *got_a_frame, FL
 		if(do_full_decode) {
 			/* Undo any special channel coding */
 			undo_channel_coding(decoder);
-			/* Check whether decoded data actually fits bps */
-			for(channel = 0; channel < decoder->private_->frame.header.channels; channel++) {
-				int shift_bits = 32 - decoder->private_->frame.header.bits_per_sample;
-				int lower_limit = INT32_MIN >> shift_bits;
-				int upper_limit = INT32_MAX >> shift_bits;
-				for(i = 0; i < decoder->private_->frame.header.blocksize; i++) {
-					/* Check whether shift_bits MSBs are 'empty' by shifting up and down */
-					if((decoder->private_->output[channel][i] < lower_limit) ||
-					   (decoder->private_->output[channel][i] > upper_limit)) {
-						/* Bad frame, emit error */
-						send_error_to_client_(decoder, FLAC__STREAM_DECODER_ERROR_STATUS_OUT_OF_BOUNDS);
-						decoder->protected_->state = FLAC__STREAM_DECODER_SEARCH_FOR_FRAME_SYNC;
-						break;
-					}
-				}
-			}
+			/* The CRC matched, so keep the frame. Old encoders did not check
+			 * their input, so files exist in which only the bits above bps
+			 * are wrong */
+			if(wrap_output_to_bps_(decoder))
+				send_error_to_client_(decoder, FLAC__STREAM_DECODER_ERROR_STATUS_OUT_OF_BOUNDS);
 		}
 	}
 #ifndef FUZZING_BUILD_MODE_UNSAFE_FOR_PRODUCTION
@@ -3523,6 +3513,27 @@ void undo_channel_coding(FLAC__StreamDecoder *decoder) {
 		FLAC__ASSERT(0);
 		break;
 	}
+}
+
+/* Returns true if any sample had to be changed */
+FLAC__bool wrap_output_to_bps_(FLAC__StreamDecoder *decoder)
+{
+	const uint32_t shift_bits = 32 - decoder->private_->frame.header.bits_per_sample;
+	const FLAC__int32 lower_limit = INT32_MIN >> shift_bits;
+	const FLAC__int32 upper_limit = INT32_MAX >> shift_bits;
+	FLAC__bool wrapped = false;
+	uint32_t channel, i;
+
+	for(channel = 0; channel < decoder->private_->frame.header.channels; channel++) {
+		FLAC__int32 *output = decoder->private_->output[channel];
+		for(i = 0; i < decoder->private_->frame.header.blocksize; i++) {
+			if(output[i] < lower_limit || output[i] > upper_limit) {
+				output[i] = (FLAC__int32)((FLAC__uint32)output[i] << shift_bits) >> shift_bits;
+				wrapped = true;
+			}
+		}
+	}
+	return wrapped;
 }
 
 #if FLAC__HAS_OGG
