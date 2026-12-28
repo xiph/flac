@@ -42,6 +42,13 @@
 #include <arm_neon.h>
 
 #if FLAC__HAS_A64NEONINTRIN
+#if defined(__GNUC__) && !defined(__clang__)
+/* Preserve the lag sums' order with -fassociative-math and keep
+ * independent products off the accumulation dependency chain. */
+#pragma GCC push_options
+#pragma GCC optimize ("no-associative-math", "fp-contract=off")
+#endif
+
 void FLAC__lpc_compute_autocorrelation_intrin_neon_lag_14(const FLAC__real data[], uint32_t data_len, uint32_t lag, double autoc[])
 {
 #undef MAX_LAG
@@ -63,6 +70,9 @@ void FLAC__lpc_compute_autocorrelation_intrin_neon_lag_8(const FLAC__real data[]
 #include "deduplication/lpc_compute_autocorrelation_intrin_neon.c"
 }
 
+#if defined(__GNUC__) && !defined(__clang__)
+#pragma GCC pop_options
+#endif
 #endif /* ifdef FLAC__HAS_A64NEONINTRIN */
 
 
