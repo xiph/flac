@@ -736,13 +736,22 @@ static FLAC__bool get_sample_info_aiff(EncoderSession *e, encode_options_t optio
 			if(!read_uint32(e->fin, /*big_endian=*/true, &xx, e->inbasefilename))
 				return false;
 			offset = xx;
+			if(!options.ignore_chunk_sizes && offset > data_bytes) {
+				flac__utils_printf(stderr, 1, "%s: ERROR: 'SSND' chunk has an offset larger than its size\n", e->inbasefilename);
+				return false;
+			}
 			data_bytes -= offset;
 
 			/* block size */
 			if(!read_uint32(e->fin, /*big_endian=*/true, &xx, e->inbasefilename))
 				return false;
-			if(xx && !options.ignore_chunk_sizes)
+			if(xx && !options.ignore_chunk_sizes && data_bytes % xx) {
+				if(xx - (data_bytes % xx) > data_bytes) {
+					flac__utils_printf(stderr, 1, "%s: ERROR: 'SSND' chunk has a block size larger than its size\n", e->inbasefilename);
+					return false;
+				}
 				data_bytes -= (xx - (data_bytes % xx));
+			}
 			if(options.ignore_chunk_sizes) {
 				if(xx) {
 					flac__utils_printf(stderr, 1, "%s: WARNING: 'SSND' chunk has non-zero blocksize, using --ignore-chunk-sizes is probably a bad idea\n", e->inbasefilename, chunk_id);
@@ -972,6 +981,9 @@ int flac__encode_file(FILE *infile, FLAC__off_t infilesize, const char *infilena
 					FLAC__off_t current_position = ftello(encoder_session.fin);
 					if(current_position > 0) {
 						FLAC__uint64 end_of_data_chunk = current_position + encoder_session.fmt.iff.data_bytes;
+						/* an odd-sized data chunk is followed by a pad byte */
+						if(options.format != FORMAT_WAVE64 && (end_of_data_chunk & 1) && end_of_data_chunk + 1 == (FLAC__uint64)infilesize)
+							end_of_data_chunk++;
 						if(end_of_data_chunk < (FLAC__uint64)infilesize) {
 							flac__utils_printf(stderr, 1, "%s: WARNING: there is data trailing the audio data. Use --keep-foreign-metadata or --ignore-chunk-sizes to keep it\n", encoder_session.inbasefilename);
 							if(encoder_session.treat_warnings_as_errors)
@@ -2184,7 +2196,7 @@ FLAC__bool EncoderSession_process(EncoderSession *e, const FLAC__int32 * const b
 #endif
 
 	if(e->replay_gain) {
-		if(!grabbag__replaygain_analyze(buffer, e->info.channels==2, e->info.bits_per_sample, samples)) {
+		if(!grabbag__replaygain_analyze(buffer, e->info.channels==2, e->info.bits_per_sample-e->info.shift, samples)) {
 			flac__utils_printf(stderr, 1, "%s: WARNING, error while calculating ReplayGain\n", e->inbasefilename);
 			if(e->treat_warnings_as_errors)
 				return false;

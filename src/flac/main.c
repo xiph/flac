@@ -45,6 +45,7 @@
 #include "FLAC/all.h"
 #include "share/alloc.h"
 #include "share/grabbag.h"
+#include "share/replaygain_analysis.h" /* for GAIN_NOT_ENOUGH_SAMPLES */
 #include "share/compat.h"
 #include "share/endswap.h"
 #include "share/safe_str.h"
@@ -575,7 +576,7 @@ int do_it(void)
 			if(option_values.replay_gain && retval == 0) {
 				float album_gain, album_peak;
 				grabbag__replaygain_get_album(&album_gain, &album_peak);
-				for(i = 0; i < option_values.num_files; i++) {
+				for(i = 0; album_gain != (float)GAIN_NOT_ENOUGH_SAMPLES && i < option_values.num_files; i++) {
 					const char *error, *outfilename = get_encoded_outfilename(option_values.filenames[i]);
 					if(0 == outfilename) {
 						flac__utils_printf(stderr, 1, "ERROR: filename too long: %s", option_values.filenames[i]);
@@ -952,7 +953,6 @@ int parse_option(int short_option, const char *long_option, const char *option_a
 			add_compression_setting_bool(CST_LOOSE_MID_SIDE, false);
 		}
 		else if(0 == strcmp(long_option, "no-adaptive-mid-side")) {
-			add_compression_setting_bool(CST_DO_MID_SIDE, false);
 			add_compression_setting_bool(CST_LOOSE_MID_SIDE, false);
 		}
 		else if(0 == strcmp(long_option, "no-qlp-coeff-prec-search")) {
@@ -1578,13 +1578,17 @@ int encode_file(const char *infilename, FLAC__bool is_first_file, FLAC__bool is_
 	}
 
 	if(option_values.keep_foreign_metadata || option_values.keep_foreign_metadata_if_present) {
-		if(encode_infile == stdin || option_values.force_to_stdout) {
+		if(encode_infile == stdin || option_values.force_to_stdout || 0 == strcmp(outfilename, "-")) {
 			conditional_fclose(encode_infile);
 			return usage_error("ERROR: --keep-foreign-metadata cannot be used when encoding from stdin or to stdout\n");
 		}
 		if(input_format != FORMAT_WAVE && input_format != FORMAT_WAVE64 && input_format != FORMAT_RF64 && input_format != FORMAT_AIFF && input_format != FORMAT_AIFF_C) {
 			conditional_fclose(encode_infile);
 			return usage_error("ERROR: --keep-foreign-metadata can only be used with WAVE, Wave64, RF64, or AIFF input\n");
+		}
+		if(option_values.use_ogg) {
+			conditional_fclose(encode_infile);
+			return usage_error("ERROR: --keep-foreign-metadata cannot be used when encoding to Ogg FLAC yet\n");
 		}
 	}
 
@@ -1645,7 +1649,7 @@ int encode_file(const char *infilename, FLAC__bool is_first_file, FLAC__bool is_
 		}
 	}
 
-	if(option_values.force_to_stdout) {
+	if(option_values.force_to_stdout || 0 == strcmp(outfilename, "-")) {
 		if(option_values.replay_gain) {
 			conditional_fclose(encode_infile);
 			return usage_error("ERROR: --replay-gain cannot be used when encoding to stdout\n");
@@ -1776,7 +1780,12 @@ int encode_file(const char *infilename, FLAC__bool is_first_file, FLAC__bool is_
 				float title_gain, title_peak;
 				const char *error;
 				grabbag__replaygain_get_title(&title_gain, &title_peak);
-				if(
+				if(title_gain == (float)GAIN_NOT_ENOUGH_SAMPLES) {
+					flac__utils_printf(stderr, 1, "%s: WARNING: not enough samples to calculate ReplayGain, no tags written\n", outfilename);
+					if(option_values.treat_warnings_as_errors)
+						retval = 1;
+				}
+				else if(
 					0 != (error = grabbag__replaygain_store_to_file_reference(internal_outfilename? internal_outfilename : outfilename, option_values.preserve_modtime)) ||
 					0 != (error = grabbag__replaygain_store_to_file_title(internal_outfilename? internal_outfilename : outfilename, title_gain, title_peak, option_values.preserve_modtime))
 				) {
@@ -2115,12 +2124,14 @@ const char *get_outfilename(const char *infilename, const char *suffix)
 		}
 		else {
 			char *p;
+			const size_t prefix_len = option_values.output_prefix? strlen(option_values.output_prefix) : 0;
 			if (flac__strlcpy(buffer, option_values.output_prefix? option_values.output_prefix : "", sizeof buffer) >= sizeof buffer)
 				return 0;
 			if (flac__strlcat(buffer, infilename, sizeof buffer) >= sizeof buffer)
 				return 0;
 			/* the . must come after any / to avoid problems with, e.g. "some.directory/extensionless-filename" */
-			if(0 == (p = strrchr(buffer, '.')) || strchr(p, '/')) {
+			/* the extension is looked for in the input filename only, not in the prefix */
+			if(prefix_len >= sizeof buffer || 0 == (p = strrchr(buffer + prefix_len, '.')) || strchr(p, '/')) {
 				if (flac__strlcat(buffer, suffix, sizeof buffer) >= sizeof buffer)
 					return 0;
 			}

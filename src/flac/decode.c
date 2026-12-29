@@ -101,6 +101,7 @@ typedef struct {
 
 	clock_t old_clock;
 	FLAC__uint64 old_samples_processed;
+	FLAC__uint64 samples_in_previous_links; /* of a chained stream */
 } DecoderSession;
 
 
@@ -273,6 +274,7 @@ FLAC__bool DecoderSession_construct(DecoderSession *d, FLAC__bool is_ogg, FLAC__
 
 	d->old_clock = 0;
 	d->old_samples_processed = 0;
+	d->samples_in_previous_links = 0;
 
 	FLAC__ASSERT(!(d->test_only && d->analysis_mode));
 
@@ -531,6 +533,7 @@ FLAC__bool DecoderSession_process(DecoderSession *d)
 			/* Reset some stuff for next link */
 			stats_new_line();
 			memset(&(d->prev_frameheader), 0, sizeof(FLAC__FrameHeader));
+			d->samples_in_previous_links += d->samples_processed;
 			d->samples_processed = 0;
 			d->got_stream_info = false;
 		}
@@ -550,7 +553,8 @@ FLAC__bool DecoderSession_process(DecoderSession *d)
 
 	/* write padding bytes for alignment if necessary */
 	if(!d->analysis_mode && !d->test_only && d->format != FORMAT_RAW) {
-		const FLAC__uint64 data_size = d->total_samples * d->channels * ((d->bps+7)/8);
+		/* total_samples is 0 when the length was not known in advance, and covers one link of a chained stream */
+		const FLAC__uint64 data_size = ((d->iff_headers_need_fixup || d->stream_counter > 0)? d->samples_in_previous_links + d->samples_processed : d->total_samples) * d->channels * ((d->bps+7)/8);
 		uint32_t padding;
 		if(d->format != FORMAT_WAVE64) {
 			padding = (uint32_t)(data_size & 1);
@@ -626,19 +630,22 @@ int DecoderSession_finish_ok(DecoderSession *d)
 	ok = verify_streaminfo(d, md5_failure);
 	DecoderSession_destroy(d, /*error_occurred=*/!ok);
 	if(!d->analysis_mode && !d->test_only && d->format != FORMAT_RAW) {
-		if(d->iff_headers_need_fixup || (!d->got_stream_info && strcmp(d->outfilename, "-"))) {
+		/* the headers were written for the first link of a chained stream only */
+		if(d->iff_headers_need_fixup || ((!d->got_stream_info || d->stream_counter > 0) && strcmp(d->outfilename, "-"))) {
 			if(!fixup_iff_headers(d))
 				return 1;
 		}
 		if(d->foreign_metadata) {
 			const char *error;
 			if(!flac__foreign_metadata_write_to_iff(d->foreign_metadata, d->infilename, d->outfilename, d->fm_offset1, d->fm_offset2, d->fm_offset3, &error)) {
-				flac__utils_printf(stderr, 1, "ERROR updating foreign metadata from %s to %s: %s\n", d->infilename, d->outfilename, error);
-				return 1;
+				flac__utils_printf(stderr, 1, "%s updating foreign metadata from %s to %s: %s\n", d->relaxed_foreign_metadata_handling? "WARNING" : "ERROR", d->infilename, d->outfilename, error);
+				if(!d->relaxed_foreign_metadata_handling || d->treat_warnings_as_errors)
+					return 1;
 			}
-			if(!flac__foreign_metadata_compare_with_iff(d->foreign_metadata, d->infilename, d->outfilename, d->fm_offset3, &error)) {
-				flac__utils_printf(stderr, 1, "ERROR verifying foreign metadata restore from %s to %s: %s\n", d->infilename, d->outfilename, error);
-				return 1;
+			else if(!flac__foreign_metadata_compare_with_iff(d->foreign_metadata, d->infilename, d->outfilename, d->fm_offset3, &error)) {
+				flac__utils_printf(stderr, 1, "%s verifying foreign metadata restore from %s to %s: %s\n", d->relaxed_foreign_metadata_handling? "WARNING" : "ERROR", d->infilename, d->outfilename, error);
+				if(!d->relaxed_foreign_metadata_handling || d->treat_warnings_as_errors)
+					return 1;
 			}
 		}
 	}
@@ -797,9 +804,9 @@ FLAC__bool write_iff_headers(FILE *f, DecoderSession *decoder_session, FLAC__uin
 		/* +16+8 for data chunk header (GUID and size field) */
 		iff_size = 16 + 8 + 16 + calculate_total_riff_wave_fmt_chunk_size(format, is_waveformatextensible, preserve_dummy_cbsize) + 16 + 8 + foreign_metadata_size + aligned_data_size;
 	else if(format == FORMAT_AIFF)
-		iff_size = 46 + foreign_metadata_size + aligned_data_size;
+		iff_size = 46 + foreign_metadata_size + aligned_data_size + (fm?fm->ssnd_offset_size:0);
 	else /* AIFF-C */
-		iff_size = 16 + foreign_metadata_size + aligned_data_size + (fm?fm->aifc_comm_length:36);
+		iff_size = 16 + foreign_metadata_size + aligned_data_size + (fm?fm->aifc_comm_length:36) + (fm?fm->ssnd_offset_size:0);
 
 	if(format != FORMAT_WAVE64 && format != FORMAT_RF64 && iff_size >= 0xFFFFFFF4) {
 		flac__utils_printf(stderr, 1, "%s: ERROR: stream is too big to fit in a single %s file\n", decoder_session->inbasefilename, fmt_desc);
@@ -973,13 +980,17 @@ FLAC__bool write_iff_headers(FILE *f, DecoderSession *decoder_session, FLAC__uin
 		if(flac__utils_fwrite("SSND", 1, 4, f) != 4)
 			return false;
 
-		if(!write_big_endian_uint32(f, (FLAC__uint32)data_size + 8)) /* data size */
+		if(!write_big_endian_uint32(f, (FLAC__uint32)data_size + 8 + (fm?fm->ssnd_offset_size:0))) /* data size */
 			return false;
 
-		if(!write_big_endian_uint32(f, 0/*offset_size*/))
+		if(!write_big_endian_uint32(f, fm?fm->ssnd_offset_size:0))
 			return false;
 
 		if(!write_big_endian_uint32(f, 0/*block_size*/))
+			return false;
+
+		/* the offset bytes are restored with the foreign metadata */
+		if(fm && fm->ssnd_offset_size > 0 && fseeko(f, fm->ssnd_offset_size, SEEK_CUR) < 0)
 			return false;
 
 		decoder_session->fm_offset3 = ftello(f) + aligned_data_size;
@@ -1233,7 +1244,7 @@ FLAC__bool fixup_iff_headers(DecoderSession *d)
 		return false;
 	}
 
-	if(!write_iff_headers(f, d, d->samples_processed)) {
+	if(!write_iff_headers(f, d, d->samples_in_previous_links + d->samples_processed)) {
 		fclose(f);
 		return false;
 	}
@@ -1589,7 +1600,7 @@ FLAC__StreamDecoderWriteStatus write_callback(const FLAC__StreamDecoder *decoder
 				if(is_unsigned_samples) {
 					for(sample = wide_sample = 0; wide_sample < wide_samples; wide_sample++)
 						for(channel = 0; channel < channels; channel++, sample++)
-							ubuf.u32buffer[sample] = buffer[channel][wide_sample];
+							ubuf.u32buffer[sample] = (FLAC__uint32)buffer[channel][wide_sample] + 0x80000000;
 				}
 				else {
 					for(sample = wide_sample = 0; wide_sample < wide_samples; wide_sample++)

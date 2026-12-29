@@ -397,7 +397,7 @@ static FLAC__bool local__cuesheet_parse_(FILE *file, const char **error_message,
 					*error_message = "first INDEX of first TRACK must have an offset of 00:00:00";
 					return false;
 				}
-				if(is_cdda && track->num_indices > 0 && (FLAC__uint64)xx <= track->indices[track->num_indices-1].offset) {
+				if(is_cdda && track->num_indices > 0 && (FLAC__uint64)xx <= track->offset + track->indices[track->num_indices-1].offset) {
 					*error_message = "CD-DA INDEX offsets must increase in time";
 					return false;
 				}
