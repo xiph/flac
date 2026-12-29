@@ -953,7 +953,6 @@ int parse_option(int short_option, const char *long_option, const char *option_a
 			add_compression_setting_bool(CST_LOOSE_MID_SIDE, false);
 		}
 		else if(0 == strcmp(long_option, "no-adaptive-mid-side")) {
-			add_compression_setting_bool(CST_DO_MID_SIDE, false);
 			add_compression_setting_bool(CST_LOOSE_MID_SIDE, false);
 		}
 		else if(0 == strcmp(long_option, "no-qlp-coeff-prec-search")) {
