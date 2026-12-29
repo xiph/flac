@@ -252,6 +252,7 @@ static FLAC__StreamMetadata_VorbisComment_Entry *vorbiscomment_entry_array_copy_
 static FLAC__bool vorbiscomment_set_entry_(FLAC__StreamMetadata *object, FLAC__StreamMetadata_VorbisComment_Entry *dest, const FLAC__StreamMetadata_VorbisComment_Entry *src, FLAC__bool copy)
 {
 	FLAC__byte *save;
+	uint32_t old_length;
 
 	FLAC__ASSERT(object != NULL);
 	FLAC__ASSERT(dest != NULL);
@@ -259,6 +260,7 @@ static FLAC__bool vorbiscomment_set_entry_(FLAC__StreamMetadata *object, FLAC__S
 	FLAC__ASSERT(object->type == FLAC__METADATA_TYPE_VORBIS_COMMENT);
 	FLAC__ASSERT((src->entry != NULL && src->length > 0) || (src->entry == NULL && src->length == 0));
 
+	old_length = dest->length;
 	save = dest->entry;
 
 	if (src->entry != NULL) {
@@ -290,7 +292,9 @@ static FLAC__bool vorbiscomment_set_entry_(FLAC__StreamMetadata *object, FLAC__S
 
 	free(save);
 
-	vorbiscomment_calculate_length_(object);
+	/* Maintain object->length incrementally: rescanning every comment
+	 * here makes appending N comments O(N^2). */
+	object->length = (uint32_t)((int64_t)object->length + (int64_t)dest->length - (int64_t)old_length);
 	return true;
 }
 
@@ -399,6 +403,7 @@ static FLAC__StreamMetadata_CueSheet_Track *cuesheet_track_array_copy_(const FLA
 static FLAC__bool cuesheet_set_track_(FLAC__StreamMetadata *object, FLAC__StreamMetadata_CueSheet_Track *dest, const FLAC__StreamMetadata_CueSheet_Track *src, FLAC__bool copy)
 {
 	FLAC__StreamMetadata_CueSheet_Index *save;
+	uint32_t old_num_indices;
 
 	FLAC__ASSERT(object != NULL);
 	FLAC__ASSERT(dest != NULL);
@@ -406,6 +411,7 @@ static FLAC__bool cuesheet_set_track_(FLAC__StreamMetadata *object, FLAC__Stream
 	FLAC__ASSERT(object->type == FLAC__METADATA_TYPE_CUESHEET);
 	FLAC__ASSERT((src->indices != NULL && src->num_indices > 0) || (src->indices == NULL && src->num_indices == 0));
 
+	old_num_indices = dest->num_indices;
 	save = dest->indices;
 
 	/* do the copy first so that if we fail we leave the object untouched */
@@ -419,7 +425,11 @@ static FLAC__bool cuesheet_set_track_(FLAC__StreamMetadata *object, FLAC__Stream
 
 	free(save);
 
-	cuesheet_calculate_length_(object);
+	object->length = (uint32_t)((int64_t)object->length +
+		((int64_t)dest->num_indices - (int64_t)old_num_indices) *
+		((FLAC__STREAM_METADATA_CUESHEET_INDEX_OFFSET_LEN +
+		  FLAC__STREAM_METADATA_CUESHEET_INDEX_NUMBER_LEN +
+		  FLAC__STREAM_METADATA_CUESHEET_INDEX_RESERVED_LEN) / 8));
 	return true;
 }
 
@@ -1182,8 +1192,19 @@ FLAC_API FLAC__bool FLAC__metadata_object_vorbiscomment_set_vendor_string(FLAC__
 
 FLAC_API FLAC__bool FLAC__metadata_object_vorbiscomment_resize_comments(FLAC__StreamMetadata *object, uint32_t new_num_comments)
 {
+	uint32_t old_num_comments;
+	uint32_t removed_length = 0;
+	uint32_t j;
+
 	FLAC__ASSERT(object != NULL);
 	FLAC__ASSERT(object->type == FLAC__METADATA_TYPE_VORBIS_COMMENT);
+
+	old_num_comments = object->data.vorbis_comment.num_comments;
+	if (new_num_comments < old_num_comments) {
+		for (j = new_num_comments; j < old_num_comments; j++)
+			removed_length += (FLAC__STREAM_METADATA_VORBIS_COMMENT_ENTRY_LENGTH_LEN / 8) +
+				object->data.vorbis_comment.comments[j].length;
+	}
 
 	if (object->data.vorbis_comment.comments == NULL) {
 		FLAC__ASSERT(object->data.vorbis_comment.num_comments == 0);
@@ -1197,6 +1218,7 @@ FLAC_API FLAC__bool FLAC__metadata_object_vorbiscomment_resize_comments(FLAC__St
 				object->data.vorbis_comment.comments[i].length = 0;
 				if ((object->data.vorbis_comment.comments[i].entry = safe_malloc_(1)) == NULL) {
 					object->data.vorbis_comment.num_comments = i+1;
+					vorbiscomment_calculate_length_(object);
 					return false;
 				}
 				object->data.vorbis_comment.comments[i].entry[0] = '\0';
@@ -1240,6 +1262,7 @@ FLAC_API FLAC__bool FLAC__metadata_object_vorbiscomment_resize_comments(FLAC__St
 				object->data.vorbis_comment.comments[i].length = 0;
 				if ((object->data.vorbis_comment.comments[i].entry = safe_malloc_(1)) == NULL) {
 					object->data.vorbis_comment.num_comments = i+1;
+					vorbiscomment_calculate_length_(object);
 					return false;
 				}
 				object->data.vorbis_comment.comments[i].entry[0] = '\0';
@@ -1249,7 +1272,11 @@ FLAC_API FLAC__bool FLAC__metadata_object_vorbiscomment_resize_comments(FLAC__St
 
 	object->data.vorbis_comment.num_comments = new_num_comments;
 
-	vorbiscomment_calculate_length_(object);
+	if (new_num_comments >= old_num_comments)
+		object->length += (new_num_comments - old_num_comments) *
+			(FLAC__STREAM_METADATA_VORBIS_COMMENT_ENTRY_LENGTH_LEN / 8);
+	else
+		object->length -= removed_length;
 	return true;
 }
 
@@ -1348,6 +1375,10 @@ FLAC_API FLAC__bool FLAC__metadata_object_vorbiscomment_delete_comment(FLAC__Str
 	FLAC__ASSERT(comment_num < object->data.vorbis_comment.num_comments);
 
 	vc = &object->data.vorbis_comment;
+
+	/* The resize below subtracts only the fixed per-entry overhead for
+	 * the (zeroed) tail slot, so account for the deleted entry here. */
+	object->length -= vc->comments[comment_num].length;
 
 	/* free the comment at comment_num */
 	free(vc->comments[comment_num].entry);
@@ -1514,11 +1545,13 @@ FLAC_API void FLAC__metadata_object_cuesheet_track_delete(FLAC__StreamMetadata_C
 FLAC_API FLAC__bool FLAC__metadata_object_cuesheet_track_resize_indices(FLAC__StreamMetadata *object, uint32_t track_num, uint32_t new_num_indices)
 {
 	FLAC__StreamMetadata_CueSheet_Track *track;
+	uint32_t old_num_indices;
 	FLAC__ASSERT(object != NULL);
 	FLAC__ASSERT(object->type == FLAC__METADATA_TYPE_CUESHEET);
 	FLAC__ASSERT(track_num < object->data.cue_sheet.num_tracks);
 
 	track = &object->data.cue_sheet.tracks[track_num];
+	old_num_indices = track->num_indices;
 
 	if (track->indices == NULL) {
 		FLAC__ASSERT(track->num_indices == 0);
@@ -1556,7 +1589,11 @@ FLAC_API FLAC__bool FLAC__metadata_object_cuesheet_track_resize_indices(FLAC__St
 
 	track->num_indices = new_num_indices;
 
-	cuesheet_calculate_length_(object);
+	object->length = (uint32_t)((int64_t)object->length +
+		((int64_t)new_num_indices - (int64_t)old_num_indices) *
+		((FLAC__STREAM_METADATA_CUESHEET_INDEX_OFFSET_LEN +
+		  FLAC__STREAM_METADATA_CUESHEET_INDEX_NUMBER_LEN +
+		  FLAC__STREAM_METADATA_CUESHEET_INDEX_RESERVED_LEN) / 8));
 	return true;
 }
 
@@ -1578,7 +1615,6 @@ FLAC_API FLAC__bool FLAC__metadata_object_cuesheet_track_insert_index(FLAC__Stre
 	memmove(&track->indices[index_num+1], &track->indices[index_num], sizeof(FLAC__StreamMetadata_CueSheet_Index)*(track->num_indices-1-index_num));
 
 	track->indices[index_num] = indx;
-	cuesheet_calculate_length_(object);
 	return true;
 }
 
@@ -1604,14 +1640,26 @@ FLAC_API FLAC__bool FLAC__metadata_object_cuesheet_track_delete_index(FLAC__Stre
 	memmove(&track->indices[index_num], &track->indices[index_num+1], sizeof(FLAC__StreamMetadata_CueSheet_Index)*(track->num_indices-index_num-1));
 
 	FLAC__metadata_object_cuesheet_track_resize_indices(object, track_num, track->num_indices-1);
-	cuesheet_calculate_length_(object);
 	return true;
 }
 
 FLAC_API FLAC__bool FLAC__metadata_object_cuesheet_resize_tracks(FLAC__StreamMetadata *object, uint32_t new_num_tracks)
 {
+	uint32_t old_num_tracks;
+	uint32_t removed_length = 0;
+	uint32_t j;
+
 	FLAC__ASSERT(object != NULL);
 	FLAC__ASSERT(object->type == FLAC__METADATA_TYPE_CUESHEET);
+
+	old_num_tracks = object->data.cue_sheet.num_tracks;
+	if (new_num_tracks < old_num_tracks) {
+		for (j = new_num_tracks; j < old_num_tracks; j++)
+			removed_length += object->data.cue_sheet.tracks[j].num_indices *
+				((FLAC__STREAM_METADATA_CUESHEET_INDEX_OFFSET_LEN +
+				  FLAC__STREAM_METADATA_CUESHEET_INDEX_NUMBER_LEN +
+				  FLAC__STREAM_METADATA_CUESHEET_INDEX_RESERVED_LEN) / 8);
+	}
 
 	if (object->data.cue_sheet.tracks == NULL) {
 		FLAC__ASSERT(object->data.cue_sheet.num_tracks == 0);
@@ -1656,7 +1704,16 @@ FLAC_API FLAC__bool FLAC__metadata_object_cuesheet_resize_tracks(FLAC__StreamMet
 
 	object->data.cue_sheet.num_tracks = new_num_tracks;
 
-	cuesheet_calculate_length_(object);
+	object->length = (uint32_t)((int64_t)object->length +
+		((int64_t)new_num_tracks - (int64_t)old_num_tracks) *
+		((FLAC__STREAM_METADATA_CUESHEET_TRACK_OFFSET_LEN +
+		  FLAC__STREAM_METADATA_CUESHEET_TRACK_NUMBER_LEN +
+		  FLAC__STREAM_METADATA_CUESHEET_TRACK_ISRC_LEN +
+		  FLAC__STREAM_METADATA_CUESHEET_TRACK_TYPE_LEN +
+		  FLAC__STREAM_METADATA_CUESHEET_TRACK_PRE_EMPHASIS_LEN +
+		  FLAC__STREAM_METADATA_CUESHEET_TRACK_RESERVED_LEN +
+		  FLAC__STREAM_METADATA_CUESHEET_TRACK_NUM_INDICES_LEN) / 8) -
+		(int64_t)removed_length);
 	return true;
 }
 
@@ -1705,6 +1762,11 @@ FLAC_API FLAC__bool FLAC__metadata_object_cuesheet_delete_track(FLAC__StreamMeta
 	FLAC__ASSERT(track_num < object->data.cue_sheet.num_tracks);
 
 	cs = &object->data.cue_sheet;
+
+	object->length -= cs->tracks[track_num].num_indices *
+		((FLAC__STREAM_METADATA_CUESHEET_INDEX_OFFSET_LEN +
+		  FLAC__STREAM_METADATA_CUESHEET_INDEX_NUMBER_LEN +
+		  FLAC__STREAM_METADATA_CUESHEET_INDEX_RESERVED_LEN) / 8);
 
 	/* free the track at track_num */
 	free(cs->tracks[track_num].indices);
