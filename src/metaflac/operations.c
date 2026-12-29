@@ -763,18 +763,17 @@ void write_metadata(const char *filename, FLAC__StreamMetadata *block, unsigned 
 			if(0 != block->data.application.data) {
 				if(hexdump_application)
 					hexdump(filename, block->data.application.data, block->length - FLAC__STREAM_METADATA_HEADER_LENGTH, "    ");
+				else if(raw)
+					(void) local_fwrite(block->data.application.data, 1, block->length - FLAC__STREAM_METADATA_HEADER_LENGTH, stdout);
 				else
-					for(i = 0; i < block->length - FLAC__STREAM_METADATA_HEADER_LENGTH; i++)
-						if(raw)
-							(void) local_fwrite(block->data.application.data, 1, block->length - FLAC__STREAM_METADATA_HEADER_LENGTH, stdout);
+					for(i = 0; i < block->length - FLAC__STREAM_METADATA_HEADER_LENGTH; i++) {
+						if(block->data.application.data[i] > 32 && block->data.application.data[i] < 127)
+							flac_printf("%c",block->data.application.data[i]);
 						else {
-							if(block->data.application.data[i] > 32 && block->data.application.data[i] < 127)
-								flac_printf("%c",block->data.application.data[i]);
-							else {
-								char replacement[4] = {0xef, 0xbf, 0xbd, 0}; /* Unicode replacement character */
-								flac_printf("%s",replacement);
-							}
+							char replacement[4] = {0xef, 0xbf, 0xbd, 0}; /* Unicode replacement character */
+							flac_printf("%s",replacement);
 						}
+					}
 			}
 			break;
 		case FLAC__METADATA_TYPE_SEEKTABLE:
