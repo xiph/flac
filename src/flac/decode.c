@@ -1589,7 +1589,7 @@ FLAC__StreamDecoderWriteStatus write_callback(const FLAC__StreamDecoder *decoder
 				if(is_unsigned_samples) {
 					for(sample = wide_sample = 0; wide_sample < wide_samples; wide_sample++)
 						for(channel = 0; channel < channels; channel++, sample++)
-							ubuf.u32buffer[sample] = buffer[channel][wide_sample];
+							ubuf.u32buffer[sample] = (FLAC__uint32)buffer[channel][wide_sample] + 0x80000000;
 				}
 				else {
 					for(sample = wide_sample = 0; wide_sample < wide_samples; wide_sample++)
