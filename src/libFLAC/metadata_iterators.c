@@ -3545,19 +3545,19 @@ FLAC__bool transport_tempfile_(const char *filename, FILE **tempfile, char **tem
 			return false;
 		}
 		if(S_ISLNK(filestat.st_mode)) {
-			/* file is symlink, find out name of symlinked file */
-			char linked_name[1024];
-			ssize_t len = readlink(filename, linked_name, sizeof(linked_name) - 1);
-			if (len == sizeof(linked_name) - 1) {
-				/* name too long */
+			/* Resolve relative targets against the symlink's directory. */
+			char *linked_name = realpath(filename, NULL);
+			int rename_status;
+			if(0 == linked_name) {
 				cleanup_tempfile_(tempfile, tempfilename);
 				*status = FLAC__METADATA_SIMPLE_ITERATOR_STATUS_RENAME_ERROR;
 				return false;
 			}
-			linked_name[len] = '\0';
 
-			if(0 != flac_rename(*tempfilename, linked_name)) {
-				cleanup_tempfile_(tempfile, tempfilename);
+			rename_status = flac_rename(*tempfilename, linked_name);
+			free(linked_name);
+			cleanup_tempfile_(tempfile, tempfilename);
+			if(0 != rename_status) {
 				*status = FLAC__METADATA_SIMPLE_ITERATOR_STATUS_RENAME_ERROR;
 				return false;
 			}
