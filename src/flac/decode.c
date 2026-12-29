@@ -638,12 +638,14 @@ int DecoderSession_finish_ok(DecoderSession *d)
 		if(d->foreign_metadata) {
 			const char *error;
 			if(!flac__foreign_metadata_write_to_iff(d->foreign_metadata, d->infilename, d->outfilename, d->fm_offset1, d->fm_offset2, d->fm_offset3, &error)) {
-				flac__utils_printf(stderr, 1, "ERROR updating foreign metadata from %s to %s: %s\n", d->infilename, d->outfilename, error);
-				return 1;
+				flac__utils_printf(stderr, 1, "%s updating foreign metadata from %s to %s: %s\n", d->relaxed_foreign_metadata_handling? "WARNING" : "ERROR", d->infilename, d->outfilename, error);
+				if(!d->relaxed_foreign_metadata_handling || d->treat_warnings_as_errors)
+					return 1;
 			}
-			if(!flac__foreign_metadata_compare_with_iff(d->foreign_metadata, d->infilename, d->outfilename, d->fm_offset3, &error)) {
-				flac__utils_printf(stderr, 1, "ERROR verifying foreign metadata restore from %s to %s: %s\n", d->infilename, d->outfilename, error);
-				return 1;
+			else if(!flac__foreign_metadata_compare_with_iff(d->foreign_metadata, d->infilename, d->outfilename, d->fm_offset3, &error)) {
+				flac__utils_printf(stderr, 1, "%s verifying foreign metadata restore from %s to %s: %s\n", d->relaxed_foreign_metadata_handling? "WARNING" : "ERROR", d->infilename, d->outfilename, error);
+				if(!d->relaxed_foreign_metadata_handling || d->treat_warnings_as_errors)
+					return 1;
 			}
 		}
 	}
