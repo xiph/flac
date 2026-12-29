@@ -3253,7 +3253,7 @@ void update_metadata_(const FLAC__StreamEncoder *encoder)
 
 		/* Convert unused seekpoints to placeholders */
 		for(i = 0; i < encoder->private_->seek_table->num_points; i++)
-			if(encoder->private_->seek_table->points[i].sample_number > samples)
+			if(encoder->private_->seek_table->points[i].sample_number >= samples)
 				encoder->private_->seek_table->points[i].sample_number = FLAC__STREAM_METADATA_SEEKPOINT_PLACEHOLDER;
 
 		FLAC__format_seektable_sort(encoder->private_->seek_table);
