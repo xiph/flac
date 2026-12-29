@@ -804,9 +804,9 @@ FLAC__bool write_iff_headers(FILE *f, DecoderSession *decoder_session, FLAC__uin
 		/* +16+8 for data chunk header (GUID and size field) */
 		iff_size = 16 + 8 + 16 + calculate_total_riff_wave_fmt_chunk_size(format, is_waveformatextensible, preserve_dummy_cbsize) + 16 + 8 + foreign_metadata_size + aligned_data_size;
 	else if(format == FORMAT_AIFF)
-		iff_size = 46 + foreign_metadata_size + aligned_data_size;
+		iff_size = 46 + foreign_metadata_size + aligned_data_size + (fm?fm->ssnd_offset_size:0);
 	else /* AIFF-C */
-		iff_size = 16 + foreign_metadata_size + aligned_data_size + (fm?fm->aifc_comm_length:36);
+		iff_size = 16 + foreign_metadata_size + aligned_data_size + (fm?fm->aifc_comm_length:36) + (fm?fm->ssnd_offset_size:0);
 
 	if(format != FORMAT_WAVE64 && format != FORMAT_RF64 && iff_size >= 0xFFFFFFF4) {
 		flac__utils_printf(stderr, 1, "%s: ERROR: stream is too big to fit in a single %s file\n", decoder_session->inbasefilename, fmt_desc);
@@ -980,13 +980,17 @@ FLAC__bool write_iff_headers(FILE *f, DecoderSession *decoder_session, FLAC__uin
 		if(flac__utils_fwrite("SSND", 1, 4, f) != 4)
 			return false;
 
-		if(!write_big_endian_uint32(f, (FLAC__uint32)data_size + 8)) /* data size */
+		if(!write_big_endian_uint32(f, (FLAC__uint32)data_size + 8 + (fm?fm->ssnd_offset_size:0))) /* data size */
 			return false;
 
-		if(!write_big_endian_uint32(f, 0/*offset_size*/))
+		if(!write_big_endian_uint32(f, fm?fm->ssnd_offset_size:0))
 			return false;
 
 		if(!write_big_endian_uint32(f, 0/*block_size*/))
+			return false;
+
+		/* the offset bytes are restored with the foreign metadata */
+		if(fm && fm->ssnd_offset_size > 0 && fseeko(f, fm->ssnd_offset_size, SEEK_CUR) < 0)
 			return false;
 
 		decoder_session->fm_offset3 = ftello(f) + aligned_data_size;
