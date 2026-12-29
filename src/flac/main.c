@@ -2115,12 +2115,14 @@ const char *get_outfilename(const char *infilename, const char *suffix)
 		}
 		else {
 			char *p;
+			const size_t prefix_len = option_values.output_prefix? strlen(option_values.output_prefix) : 0;
 			if (flac__strlcpy(buffer, option_values.output_prefix? option_values.output_prefix : "", sizeof buffer) >= sizeof buffer)
 				return 0;
 			if (flac__strlcat(buffer, infilename, sizeof buffer) >= sizeof buffer)
 				return 0;
 			/* the . must come after any / to avoid problems with, e.g. "some.directory/extensionless-filename" */
-			if(0 == (p = strrchr(buffer, '.')) || strchr(p, '/')) {
+			/* the extension is looked for in the input filename only, not in the prefix */
+			if(prefix_len >= sizeof buffer || 0 == (p = strrchr(buffer + prefix_len, '.')) || strchr(p, '/')) {
 				if (flac__strlcat(buffer, suffix, sizeof buffer) >= sizeof buffer)
 					return 0;
 			}
