@@ -981,6 +981,9 @@ int flac__encode_file(FILE *infile, FLAC__off_t infilesize, const char *infilena
 					FLAC__off_t current_position = ftello(encoder_session.fin);
 					if(current_position > 0) {
 						FLAC__uint64 end_of_data_chunk = current_position + encoder_session.fmt.iff.data_bytes;
+						/* an odd-sized data chunk is followed by a pad byte */
+						if(options.format != FORMAT_WAVE64 && (end_of_data_chunk & 1) && end_of_data_chunk + 1 == (FLAC__uint64)infilesize)
+							end_of_data_chunk++;
 						if(end_of_data_chunk < (FLAC__uint64)infilesize) {
 							flac__utils_printf(stderr, 1, "%s: WARNING: there is data trailing the audio data. Use --keep-foreign-metadata or --ignore-chunk-sizes to keep it\n", encoder_session.inbasefilename);
 							if(encoder_session.treat_warnings_as_errors)
