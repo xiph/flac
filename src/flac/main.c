@@ -45,6 +45,7 @@
 #include "FLAC/all.h"
 #include "share/alloc.h"
 #include "share/grabbag.h"
+#include "share/replaygain_analysis.h" /* for GAIN_NOT_ENOUGH_SAMPLES */
 #include "share/compat.h"
 #include "share/endswap.h"
 #include "share/safe_str.h"
@@ -575,7 +576,7 @@ int do_it(void)
 			if(option_values.replay_gain && retval == 0) {
 				float album_gain, album_peak;
 				grabbag__replaygain_get_album(&album_gain, &album_peak);
-				for(i = 0; i < option_values.num_files; i++) {
+				for(i = 0; album_gain != (float)GAIN_NOT_ENOUGH_SAMPLES && i < option_values.num_files; i++) {
 					const char *error, *outfilename = get_encoded_outfilename(option_values.filenames[i]);
 					if(0 == outfilename) {
 						flac__utils_printf(stderr, 1, "ERROR: filename too long: %s", option_values.filenames[i]);
@@ -1780,7 +1781,12 @@ int encode_file(const char *infilename, FLAC__bool is_first_file, FLAC__bool is_
 				float title_gain, title_peak;
 				const char *error;
 				grabbag__replaygain_get_title(&title_gain, &title_peak);
-				if(
+				if(title_gain == (float)GAIN_NOT_ENOUGH_SAMPLES) {
+					flac__utils_printf(stderr, 1, "%s: WARNING: not enough samples to calculate ReplayGain, no tags written\n", outfilename);
+					if(option_values.treat_warnings_as_errors)
+						retval = 1;
+				}
+				else if(
 					0 != (error = grabbag__replaygain_store_to_file_reference(internal_outfilename? internal_outfilename : outfilename, option_values.preserve_modtime)) ||
 					0 != (error = grabbag__replaygain_store_to_file_title(internal_outfilename? internal_outfilename : outfilename, title_gain, title_peak, option_values.preserve_modtime))
 				) {
