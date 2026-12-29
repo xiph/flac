@@ -1465,6 +1465,148 @@ static FLAC__bool test_level_1_(void)
 	return true;
 }
 
+#ifndef _WIN32
+/* If renaming the tempfile fails, the iterator must still be safe to use and delete */
+static FLAC__bool test_level_1_rename_failure_(void)
+{
+	/* "fLaC", a STREAMINFO block and a last PADDING block of 16 bytes */
+	FLAC__byte data[4 + 38 + 20] = { 'f','L','a','C', 0,0,0,34, 0x10,0,0x10,0, 0,0,0,0,0,0, 0x0a,0xc4,0x42,0xf0 };
+	const char *dirname = "metadata_symlink.dir";
+	const char *subdirname = "metadata_symlink.dir/metadata_symlink_sub";
+	const char *filename = "metadata_symlink.dir/metadata_symlink_sub/real.flac";
+	const char *linkname = "metadata_symlink.dir/link.flac";
+	/* relative to the link's directory, but not to the current directory */
+	const char *target = "metadata_symlink_sub/real.flac";
+	FLAC__Metadata_SimpleIterator *iterator;
+	FLAC__StreamMetadata *block, *padding;
+	FLAC__bool ok, result = true;
+	FILE *file;
+
+	printf("\n\n++++++ testing level 1 interface with a failing rename\n");
+
+	data[42] = 0x80 | FLAC__METADATA_TYPE_PADDING;
+	data[45] = 16;
+
+	/* clean up leftovers from an earlier crashed run */
+	(void)flac_unlink(linkname);
+	(void)flac_unlink("metadata_symlink.dir/link.flac.metadata_edit");
+	(void)flac_unlink(filename);
+	(void)rmdir(subdirname);
+	(void)rmdir(dirname);
+
+	if(0 != mkdir(dirname, 0700) || 0 != mkdir(subdirname, 0700))
+		return die_("creating directories");
+	if(0 == (file = flac_fopen(filename, "wb")))
+		return die_("creating the file");
+	ok = fwrite(data, 1, sizeof(data), file) == sizeof(data);
+	if(0 != fclose(file) || !ok)
+		return die_("writing the file");
+	if(0 != symlink(target, linkname))
+		return die_("creating the symlink");
+
+	if(0 == (iterator = FLAC__metadata_simple_iterator_new()))
+		return die_("FLAC__metadata_simple_iterator_new()");
+	if(!FLAC__metadata_simple_iterator_init(iterator, linkname, /*read_only=*/false, /*preserve_file_stats=*/false))
+		return die_ss_("FLAC__metadata_simple_iterator_init()", iterator);
+	if(!FLAC__metadata_simple_iterator_next(iterator))
+		return die_("iterator ended early\n");
+
+	printf("delete PADDING block, must fail\n");
+	if(FLAC__metadata_simple_iterator_delete_block(iterator, false))
+		return die_("FLAC__metadata_simple_iterator_delete_block() should have returned false");
+	if(FLAC__metadata_simple_iterator_status(iterator) != FLAC__METADATA_SIMPLE_ITERATOR_STATUS_RENAME_ERROR)
+		return die_ss_("expected FLAC__METADATA_SIMPLE_ITERATOR_STATUS_RENAME_ERROR", iterator);
+
+	/* the iterator must still point at the unchanged PADDING block */
+	printf("checking iterator is still usable and on the PADDING block\n");
+	if(!FLAC__metadata_simple_iterator_is_writable(iterator)) {
+		(void)die_("iterator should still be writable");
+		result = false;
+		goto cleanup;
+	}
+	if(FLAC__metadata_simple_iterator_get_block_type(iterator) != FLAC__METADATA_TYPE_PADDING) {
+		(void)die_("expected PADDING block after failed delete");
+		result = false;
+		goto cleanup;
+	}
+	if(0 == (block = FLAC__metadata_simple_iterator_get_block(iterator))) {
+		(void)die_ss_("FLAC__metadata_simple_iterator_get_block()", iterator);
+		result = false;
+		goto cleanup;
+	}
+	ok = block->type == FLAC__METADATA_TYPE_PADDING && block->length == 16 && block->is_last;
+	FLAC__metadata_object_delete(block);
+	if(!ok) {
+		(void)die_("PADDING block does not match the original data");
+		result = false;
+		goto cleanup;
+	}
+
+	printf("prev to STREAMINFO, next back to PADDING\n");
+	if(!FLAC__metadata_simple_iterator_prev(iterator)) {
+		(void)die_ss_("FLAC__metadata_simple_iterator_prev()", iterator);
+		result = false;
+		goto cleanup;
+	}
+	if(FLAC__metadata_simple_iterator_get_block_type(iterator) != FLAC__METADATA_TYPE_STREAMINFO) {
+		(void)die_("expected STREAMINFO block");
+		result = false;
+		goto cleanup;
+	}
+	if(!FLAC__metadata_simple_iterator_next(iterator)) {
+		(void)die_ss_("FLAC__metadata_simple_iterator_next()", iterator);
+		result = false;
+		goto cleanup;
+	}
+	if(FLAC__metadata_simple_iterator_get_block_type(iterator) != FLAC__METADATA_TYPE_PADDING) {
+		(void)die_("expected PADDING block");
+		result = false;
+		goto cleanup;
+	}
+
+	printf("set PADDING block to a different length, must fail again\n");
+	if(0 == (padding = FLAC__metadata_object_new(FLAC__METADATA_TYPE_PADDING))) {
+		(void)die_("FLAC__metadata_object_new(FLAC__METADATA_TYPE_PADDING)");
+		result = false;
+		goto cleanup;
+	}
+	padding->length = 32;
+	ok = FLAC__metadata_simple_iterator_set_block(iterator, padding, false);
+	FLAC__metadata_object_delete(padding);
+	if(ok) {
+		(void)die_("FLAC__metadata_simple_iterator_set_block() should have returned false");
+		result = false;
+		goto cleanup;
+	}
+	if(FLAC__metadata_simple_iterator_status(iterator) != FLAC__METADATA_SIMPLE_ITERATOR_STATUS_RENAME_ERROR) {
+		(void)die_ss_("expected FLAC__METADATA_SIMPLE_ITERATOR_STATUS_RENAME_ERROR", iterator);
+		result = false;
+		goto cleanup;
+	}
+	if(0 == (block = FLAC__metadata_simple_iterator_get_block(iterator))) {
+		(void)die_ss_("FLAC__metadata_simple_iterator_get_block()", iterator);
+		result = false;
+		goto cleanup;
+	}
+	ok = block->type == FLAC__METADATA_TYPE_PADDING && block->length == 16;
+	FLAC__metadata_object_delete(block);
+	if(!ok) {
+		(void)die_("PADDING block does not match the original data");
+		result = false;
+		goto cleanup;
+	}
+
+cleanup:
+	printf("delete iterator\n");
+	FLAC__metadata_simple_iterator_delete(iterator);
+
+	if(0 != flac_unlink(linkname) || 0 != flac_unlink(filename) || 0 != rmdir(subdirname) || 0 != rmdir(dirname))
+		return die_("removing temporary files");
+
+	return result;
+}
+#endif
+
 static FLAC__bool test_level_2_(FLAC__bool filename_based, FLAC__bool is_ogg, FLAC__bool to_different_file)
 {
 	FLAC__Metadata_Iterator *iterator;
@@ -2149,6 +2291,10 @@ FLAC__bool test_metadata_file_manipulation(void)
 
 	if(!test_level_1_())
 		return false;
+#ifndef _WIN32
+	if(!test_level_1_rename_failure_())
+		return false;
+#endif
 
 	if(!test_level_2_(/*filename_based=*/true, /*is_ogg=*/false, /*to_different_file=*/false)) /* filename-based */
 		return false;
