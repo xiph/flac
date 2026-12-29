@@ -101,6 +101,7 @@ typedef struct {
 
 	clock_t old_clock;
 	FLAC__uint64 old_samples_processed;
+	FLAC__uint64 samples_in_previous_links; /* of a chained stream */
 } DecoderSession;
 
 
@@ -273,6 +274,7 @@ FLAC__bool DecoderSession_construct(DecoderSession *d, FLAC__bool is_ogg, FLAC__
 
 	d->old_clock = 0;
 	d->old_samples_processed = 0;
+	d->samples_in_previous_links = 0;
 
 	FLAC__ASSERT(!(d->test_only && d->analysis_mode));
 
@@ -531,6 +533,7 @@ FLAC__bool DecoderSession_process(DecoderSession *d)
 			/* Reset some stuff for next link */
 			stats_new_line();
 			memset(&(d->prev_frameheader), 0, sizeof(FLAC__FrameHeader));
+			d->samples_in_previous_links += d->samples_processed;
 			d->samples_processed = 0;
 			d->got_stream_info = false;
 		}
@@ -550,7 +553,8 @@ FLAC__bool DecoderSession_process(DecoderSession *d)
 
 	/* write padding bytes for alignment if necessary */
 	if(!d->analysis_mode && !d->test_only && d->format != FORMAT_RAW) {
-		const FLAC__uint64 data_size = d->total_samples * d->channels * ((d->bps+7)/8);
+		/* total_samples is 0 when the length was not known in advance, and covers one link of a chained stream */
+		const FLAC__uint64 data_size = ((d->iff_headers_need_fixup || d->stream_counter > 0)? d->samples_in_previous_links + d->samples_processed : d->total_samples) * d->channels * ((d->bps+7)/8);
 		uint32_t padding;
 		if(d->format != FORMAT_WAVE64) {
 			padding = (uint32_t)(data_size & 1);
@@ -626,7 +630,8 @@ int DecoderSession_finish_ok(DecoderSession *d)
 	ok = verify_streaminfo(d, md5_failure);
 	DecoderSession_destroy(d, /*error_occurred=*/!ok);
 	if(!d->analysis_mode && !d->test_only && d->format != FORMAT_RAW) {
-		if(d->iff_headers_need_fixup || (!d->got_stream_info && strcmp(d->outfilename, "-"))) {
+		/* the headers were written for the first link of a chained stream only */
+		if(d->iff_headers_need_fixup || ((!d->got_stream_info || d->stream_counter > 0) && strcmp(d->outfilename, "-"))) {
 			if(!fixup_iff_headers(d))
 				return 1;
 		}
@@ -1233,7 +1238,7 @@ FLAC__bool fixup_iff_headers(DecoderSession *d)
 		return false;
 	}
 
-	if(!write_iff_headers(f, d, d->samples_processed)) {
+	if(!write_iff_headers(f, d, d->samples_in_previous_links + d->samples_processed)) {
 		fclose(f);
 		return false;
 	}
