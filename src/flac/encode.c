@@ -2196,7 +2196,7 @@ FLAC__bool EncoderSession_process(EncoderSession *e, const FLAC__int32 * const b
 #endif
 
 	if(e->replay_gain) {
-		if(!grabbag__replaygain_analyze(buffer, e->info.channels==2, e->info.bits_per_sample, samples)) {
+		if(!grabbag__replaygain_analyze(buffer, e->info.channels==2, e->info.bits_per_sample-e->info.shift, samples)) {
 			flac__utils_printf(stderr, 1, "%s: WARNING, error while calculating ReplayGain\n", e->inbasefilename);
 			if(e->treat_warnings_as_errors)
 				return false;
