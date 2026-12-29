@@ -736,13 +736,22 @@ static FLAC__bool get_sample_info_aiff(EncoderSession *e, encode_options_t optio
 			if(!read_uint32(e->fin, /*big_endian=*/true, &xx, e->inbasefilename))
 				return false;
 			offset = xx;
+			if(!options.ignore_chunk_sizes && offset > data_bytes) {
+				flac__utils_printf(stderr, 1, "%s: ERROR: 'SSND' chunk has an offset larger than its size\n", e->inbasefilename);
+				return false;
+			}
 			data_bytes -= offset;
 
 			/* block size */
 			if(!read_uint32(e->fin, /*big_endian=*/true, &xx, e->inbasefilename))
 				return false;
-			if(xx && !options.ignore_chunk_sizes)
+			if(xx && !options.ignore_chunk_sizes && data_bytes % xx) {
+				if(xx - (data_bytes % xx) > data_bytes) {
+					flac__utils_printf(stderr, 1, "%s: ERROR: 'SSND' chunk has a block size larger than its size\n", e->inbasefilename);
+					return false;
+				}
 				data_bytes -= (xx - (data_bytes % xx));
+			}
 			if(options.ignore_chunk_sizes) {
 				if(xx) {
 					flac__utils_printf(stderr, 1, "%s: WARNING: 'SSND' chunk has non-zero blocksize, using --ignore-chunk-sizes is probably a bad idea\n", e->inbasefilename, chunk_id);
