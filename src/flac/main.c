@@ -1578,13 +1578,17 @@ int encode_file(const char *infilename, FLAC__bool is_first_file, FLAC__bool is_
 	}
 
 	if(option_values.keep_foreign_metadata || option_values.keep_foreign_metadata_if_present) {
-		if(encode_infile == stdin || option_values.force_to_stdout) {
+		if(encode_infile == stdin || option_values.force_to_stdout || 0 == strcmp(outfilename, "-")) {
 			conditional_fclose(encode_infile);
 			return usage_error("ERROR: --keep-foreign-metadata cannot be used when encoding from stdin or to stdout\n");
 		}
 		if(input_format != FORMAT_WAVE && input_format != FORMAT_WAVE64 && input_format != FORMAT_RF64 && input_format != FORMAT_AIFF && input_format != FORMAT_AIFF_C) {
 			conditional_fclose(encode_infile);
 			return usage_error("ERROR: --keep-foreign-metadata can only be used with WAVE, Wave64, RF64, or AIFF input\n");
+		}
+		if(option_values.use_ogg) {
+			conditional_fclose(encode_infile);
+			return usage_error("ERROR: --keep-foreign-metadata cannot be used when encoding to Ogg FLAC yet\n");
 		}
 	}
 
@@ -1645,7 +1649,7 @@ int encode_file(const char *infilename, FLAC__bool is_first_file, FLAC__bool is_
 		}
 	}
 
-	if(option_values.force_to_stdout) {
+	if(option_values.force_to_stdout || 0 == strcmp(outfilename, "-")) {
 		if(option_values.replay_gain) {
 			conditional_fclose(encode_infile);
 			return usage_error("ERROR: --replay-gain cannot be used when encoding to stdout\n");
