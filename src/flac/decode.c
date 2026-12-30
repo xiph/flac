@@ -426,7 +426,8 @@ FLAC__bool DecoderSession_process(DecoderSession *d)
 	/* set channel mapping */
 	/* currently FLAC order matches SMPTE/WAVEFORMATEXTENSIBLE order, so no reordering is necessary; see encode.c */
 	/* only the channel mask must be set if it was not already picked up from the WAVEFORMATEXTENSIBLE_CHANNEL_MASK tag */
-	if(!d->channel_map_none && d->channel_mask == 0) {
+	/* With foreign metadata no tag means the mask in the stored fmt chunk is 0. */
+	if(!d->channel_map_none && d->channel_mask == 0 && !(d->foreign_metadata && d->channels > 2)) {
 		if(d->channels == 1) {
 			d->channel_mask = 0x0004;
 		}
