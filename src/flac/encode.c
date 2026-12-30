@@ -417,6 +417,10 @@ static FLAC__bool get_sample_info_wave(EncoderSession *e, encode_options_t optio
 					return false;
 				}
 				shift = bps - (uint32_t)x;
+				if((bps+7)/8 * channels != block_align) {
+					flac__utils_printf(stderr, 1, "%s: ERROR: WAVEFORMATEXTENSIBLE file has block alignment=%u, bits-per-sample=%u, channels=%u\n", e->inbasefilename, block_align, bps, channels);
+					return false;
+				}
 				/* channel mask */
 				if(!read_uint32(e->fin, /*big_endian=*/false, &channel_mask, e->inbasefilename))
 					return false;
