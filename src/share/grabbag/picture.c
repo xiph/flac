@@ -52,8 +52,11 @@ static FLAC__bool local__parse_type_(const char *s, size_t len, FLAC__StreamMeta
 		return true; /* empty string implies default to 'front cover' */
 
 	for(i = 0; i < len; i++) {
-		if(s[i] >= '0' && s[i] <= '9')
+		if(s[i] >= '0' && s[i] <= '9') {
+			if(val > (UINT32_MAX - 9) / 10) /* check for overflow */
+				return false;
 			val = 10*val + (FLAC__uint32)(s[i] - '0');
+		}
 		else
 			return false;
 	}
@@ -96,8 +99,11 @@ static FLAC__bool local__parse_resolution_(const char *s, size_t len, FLAC__Stre
 			state++;
 			val = 0;
 		}
-		else if(s[i] >= '0' && s[i] <= '9')
+		else if(s[i] >= '0' && s[i] <= '9') {
+			if(val > (UINT32_MAX - 9) / 10) /* check for overflow */
+				return false;
 			val = 10*val + (FLAC__uint32)(s[i] - '0');
+		}
 		else
 			return false;
 	}
