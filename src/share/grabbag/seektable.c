@@ -52,7 +52,9 @@ FLAC__bool grabbag__seektable_convert_specification_to_template(const char *spec
 					if(0 != spec_has_real_points)
 						*spec_has_real_points = true;
 					if(!only_explicit_placeholders) {
-						const int n = (uint32_t)atoi(pt);
+						const unsigned long long n = strtoull(pt, 0, 10);
+						if(n > UINT32_MAX)
+							return false;
 						if(n > 0)
 							if(!FLAC__metadata_object_seektable_template_append_spaced_points(seektable_template, (uint32_t)n, total_samples_to_encode))
 								return false;
