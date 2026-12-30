@@ -1098,6 +1098,8 @@ int parse_option(int short_option, const char *long_option, const char *option_a
 				{
 					uint32_t i ;
 					FLAC__ASSERT(0 != option_argument);
+					if(strspn(option_argument, "0123456789") != strlen(option_argument) || option_argument[0] == '\0')
+						return usage_error("ERROR: invalid LPC order (-%c) '%s', must be a number\n", short_option, option_argument);
 					i = atoi(option_argument);
 					if(i > FLAC__MAX_LPC_ORDER)
 						return usage_error("ERROR: invalid LPC order (-%c) '%d', must be >= %u and <= %u\n", short_option, i, 0, FLAC__MAX_LPC_ORDER);
