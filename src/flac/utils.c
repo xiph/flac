@@ -88,8 +88,11 @@ static FLAC__bool local__parse_timecode_(const char *s, double *value)
 	else
 		return false;
 	while(':' != (c = *s++)) {
-		if(c >= '0' && c <= '9')
+		if(c >= '0' && c <= '9') {
+			if(i > (UINT32_MAX - 9) / 10) /* check for overflow */
+				return false;
 			i = i * 10 + (c - '0');
+		}
 		else
 			return false;
 	}
