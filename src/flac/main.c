@@ -1930,7 +1930,7 @@ int decode_file(const char *infilename)
 	else if(foreign_metadata != NULL) {
 		if(foreign_metadata->is_wavefmtex)
 			output_subformat = SUBFORMAT_WAVE_EXTENSIBLE;
-		else if(output_format == FORMAT_WAVE)
+		else if(output_format == FORMAT_WAVE || output_format == FORMAT_WAVE64 || output_format == FORMAT_RF64)
 			output_subformat = SUBFORMAT_WAVE_PCM;
 		else if(foreign_metadata->is_aifc) {
 			if(foreign_metadata->is_sowt)
