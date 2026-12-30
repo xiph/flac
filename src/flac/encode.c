@@ -627,10 +627,6 @@ static FLAC__bool get_sample_info_aiff(EncoderSession *e, encode_options_t optio
 			if(!read_uint16(e->fin, /*big_endian=*/true, &x, e->inbasefilename))
 				return false;
 			channels = (uint32_t)x;
-			if(channels > 2 && !options.channel_map_none) {
-				flac__utils_printf(stderr, 1, "%s: ERROR: unsupported number of channels %u for AIFF\n", e->inbasefilename, channels);
-				return false;
-			}
 
 			/* number of sample frames */
 			if(!read_uint32(e->fin, /*big_endian=*/true, &xx, e->inbasefilename))
