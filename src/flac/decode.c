@@ -481,7 +481,8 @@ FLAC__bool DecoderSession_process(DecoderSession *d)
 #endif
 
 	/* write the WAVE/AIFF headers if necessary */
-	if(!d->analysis_mode && !d->test_only && d->format != FORMAT_RAW) {
+	/* without STREAMINFO the format is not known yet, the header is written with the first frame */
+	if(!d->analysis_mode && !d->test_only && d->format != FORMAT_RAW && (d->channels != 0 || d->fout == stdout)) {
 		if(!write_iff_headers(d->fout, d, d->total_samples)) {
 			d->abort_flag = true;
 			return false;
@@ -1351,6 +1352,14 @@ FLAC__StreamDecoderWriteStatus write_callback(const FLAC__StreamDecoder *decoder
 		/* must not have gotten STREAMINFO, save the sample rate from the frame header */
 		FLAC__ASSERT(!decoder_session->got_stream_info);
 		decoder_session->sample_rate = frame->header.sample_rate;
+
+		/* The header was not written before the first frame, because the format was not known */
+		if(!decoder_session->analysis_mode && !decoder_session->test_only && decoder_session->format != FORMAT_RAW && decoder_session->samples_processed == 0 && fout != stdout) {
+			if(!write_iff_headers(fout, decoder_session, 0)) {
+				flac__utils_printf_clear_stats(stderr, 1, "%s: ERROR: writing header\n", decoder_session->inbasefilename);
+				return FLAC__STREAM_DECODER_WRITE_STATUS_ABORT;
+			}
+		}
 	}
 
 	/*
