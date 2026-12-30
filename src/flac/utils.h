@@ -36,6 +36,7 @@ typedef enum { SUBFORMAT_UNSPECIFIED = 0, SUBFORMAT_WAVE_PCM, SUBFORMAT_WAVE_EXT
 
 typedef struct {
 	FLAC__bool is_relative; /* i.e. specification string started with + or - */
+	FLAC__bool is_relative_to_skip; /* i.e. specification string started with + */
 	FLAC__bool value_is_samples;
 	union {
 		double seconds;

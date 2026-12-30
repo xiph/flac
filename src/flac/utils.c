@@ -336,6 +336,7 @@ FLAC__bool flac__utils_parse_skip_until_specification(const char *s, utils__Skip
 	spec->is_relative = false;
 	spec->value_is_samples = true;
 	spec->value.samples = 0;
+	spec->is_relative_to_skip = false;
 
 	if(0 != s) {
 		if(s[0] == '-') {
@@ -345,6 +346,7 @@ FLAC__bool flac__utils_parse_skip_until_specification(const char *s, utils__Skip
 		}
 		else if(s[0] == '+') {
 			spec->is_relative = true;
+			spec->is_relative_to_skip = true;
 			s++;
 		}
 

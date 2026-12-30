@@ -671,7 +671,7 @@ FLAC__bool canonicalize_until_specification(utils__SkipUntilSpecification *spec,
 	}
 
 	/* special case: if "--until=-0", use the special value '0' to mean "end-of-stream" */
-	if(spec->is_relative && spec->value.samples == 0) {
+	if(spec->is_relative && spec->value.samples == 0 && !spec->is_relative_to_skip) {
 		spec->is_relative = false;
 		return true;
 	}
@@ -686,7 +686,7 @@ FLAC__bool canonicalize_until_specification(utils__SkipUntilSpecification *spec,
 
 	/* convert relative specifications to absolute */
 	if(spec->is_relative) {
-		if(spec->value.samples <= 0)
+		if(spec->value.samples <= 0 && !spec->is_relative_to_skip)
 			if (total_samples_in_input == 0) {
 				flac__utils_printf(stderr, 1, "%s: ERROR, cannot use --until relative to end when FLAC metadata has total sample count of 0\n", inbasefilename);
 				return false;
