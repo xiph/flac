@@ -68,7 +68,8 @@ FLAC__bool grabbag__seektable_convert_specification_to_template(const char *spec
 					if(!only_explicit_placeholders) {
 						const double sec = atof(pt);
 						if(sec > 0.0) {
-							uint32_t samples = (uint32_t)(sec * (double)sample_rate);
+							/* A spacing which does not fit means one point, at sample 0. */
+							uint32_t samples = sec * (double)sample_rate < (double)UINT32_MAX ? (uint32_t)(sec * (double)sample_rate) : UINT32_MAX;
 							/* Restrict seekpoints to two per second of audio. */
 							samples = samples < sample_rate / 2 ? sample_rate / 2 : samples;
 							if(samples > 0) {
