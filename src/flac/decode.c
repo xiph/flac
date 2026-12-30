@@ -747,7 +747,7 @@ FLAC__bool write_iff_headers(FILE *f, DecoderSession *decoder_session, FLAC__uin
 			(data_size+1) & (~(FLAC__uint64)1);
 
 	FLAC__uint64 iff_size;
-	uint32_t foreign_metadata_size = 0; /* size of all non-audio non-fmt/COMM foreign metadata chunks */
+	FLAC__uint64 foreign_metadata_size = 0; /* size of all non-audio non-fmt/COMM foreign metadata chunks */
 	FLAC__bool preserve_dummy_cbsize = false;
 	foreign_metadata_t *fm = decoder_session->foreign_metadata;
 	size_t i;
