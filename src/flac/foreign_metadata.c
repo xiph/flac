@@ -624,6 +624,12 @@ static FLAC__bool read_from_flac_(foreign_metadata_t *fm, FILE *f, FLAC__Metadat
 					return false;
 				}
 				fm->format_block = fm->num_blocks;
+				/* skip the rest of the GUID and the size, then read the format code */
+				if(fread(buffer+4, 1, 22, f) != 22) {
+					if(error) *error = "read error (020)";
+					return false;
+				}
+				fm->is_wavefmtex = 0 == memcmp(buffer+24, "\xfe\xff", 2);
 			}
 			else if(!memcmp(buffer, "data", 4)) { /* use first 4 bytes instead of whole GUID */
 				if(fm->audio_block) {
