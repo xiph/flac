@@ -1362,7 +1362,7 @@ int flac__encode_file(FILE *infile, FLAC__off_t infilesize, const char *infilena
 					/* Exit loop if we get two or more consecutive FLAC__STREAM_DECODER_END_OF_STREAM events. */
 					if(consecutive_eos_count >= 2) {
 						flac__utils_printf(stderr, 1, "%s: ERROR: %d consecutive FLAC__STREAM_DECODER_END_OF_STREAM events.\n", encoder_session.inbasefilename, consecutive_eos_count);
-						break;
+						return EncoderSession_finish_error(&encoder_session);
 					}
 
 					if(decoder_state == FLAC__STREAM_DECODER_ABORTED || !FLAC__stream_decoder_process_single(encoder_session.fmt.flac.decoder)) {
