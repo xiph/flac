@@ -498,6 +498,81 @@ static FLAC__bool test_stream_encoder(Layer layer, FLAC__bool is_ogg)
 	return true;
 }
 
+typedef struct {
+	FLAC__bool fail_writes;
+	uint32_t failed_writes;
+} MtFinishWriteErrorData;
+
+static FLAC__StreamEncoderWriteStatus mt_finish_write_error_callback_(const FLAC__StreamEncoder *encoder, const FLAC__byte buffer[], size_t bytes, uint32_t samples, uint32_t current_frame, void *client_data)
+{
+	MtFinishWriteErrorData *d = (MtFinishWriteErrorData*)client_data;
+	(void)encoder; (void)buffer; (void)bytes; (void)samples; (void)current_frame;
+	if(d->fail_writes) {
+		d->failed_writes++;
+		return FLAC__STREAM_ENCODER_WRITE_STATUS_FATAL_ERROR;
+	}
+	return FLAC__STREAM_ENCODER_WRITE_STATUS_OK;
+}
+
+static FLAC__bool test_stream_encoder_multithreaded_finish_write_error(void)
+{
+	FLAC__StreamEncoder *encoder;
+	FLAC__int32 pcm[256 * 16 + 100];
+	MtFinishWriteErrorData data;
+	uint32_t i;
+
+	printf("\n+++ libFLAC unit test: FLAC__StreamEncoder (multithreaded finish write error)\n\n");
+
+	encoder = FLAC__stream_encoder_new();
+	if(0 == encoder)
+		return die_("FLAC__stream_encoder_new() returned NULL");
+
+	if(FLAC__stream_encoder_set_num_threads(encoder, 2) == FLAC__STREAM_ENCODER_SET_NUM_THREADS_NOT_COMPILED_WITH_MULTITHREADING_ENABLED) {
+		printf("multithreading not enabled, skipping\n");
+		FLAC__stream_encoder_delete(encoder);
+		return true;
+	}
+
+	for(i = 0; i < sizeof(pcm) / sizeof(pcm[0]); i++)
+		pcm[i] = (FLAC__int32)(((i * 137 + (i * i) % 7919) % 65536) - 32768);
+
+	data.fail_writes = false;
+	data.failed_writes = 0;
+
+	if(!FLAC__stream_encoder_set_channels(encoder, 1))
+		return die_s_("set_channels failed", encoder);
+	if(!FLAC__stream_encoder_set_bits_per_sample(encoder, 16))
+		return die_s_("set_bits_per_sample failed", encoder);
+	if(!FLAC__stream_encoder_set_sample_rate(encoder, 44100))
+		return die_s_("set_sample_rate failed", encoder);
+	if(!FLAC__stream_encoder_set_blocksize(encoder, 256))
+		return die_s_("set_blocksize failed", encoder);
+	if(!FLAC__stream_encoder_set_compression_level(encoder, 0))
+		return die_s_("set_compression_level failed", encoder);
+
+	if(FLAC__stream_encoder_init_stream(encoder, mt_finish_write_error_callback_, 0, 0, 0, &data) != FLAC__STREAM_ENCODER_INIT_STATUS_OK)
+		return die_s_("init_stream failed", encoder);
+
+	if(!FLAC__stream_encoder_process_interleaved(encoder, pcm, sizeof(pcm) / sizeof(pcm[0])))
+		return die_s_("process_interleaved failed", encoder);
+
+	data.fail_writes = true;
+
+	printf("testing FLAC__stream_encoder_finish() on queued frame write failure... ");
+	if(FLAC__stream_encoder_finish(encoder))
+		return die_s_("expected false", encoder);
+	if(data.failed_writes == 0)
+		return die_("write callback was not invoked during finish");
+	if(FLAC__stream_encoder_get_state(encoder) != FLAC__STREAM_ENCODER_CLIENT_ERROR)
+		return die_s_("expected FLAC__STREAM_ENCODER_CLIENT_ERROR", encoder);
+	printf("OK\n");
+
+	FLAC__stream_encoder_delete(encoder);
+
+	printf("\nPASSED!\n");
+	return true;
+}
+
 FLAC__bool test_encoders(void)
 {
 	FLAC__bool is_ogg = false;
@@ -525,6 +600,9 @@ FLAC__bool test_encoders(void)
 			break;
 		is_ogg = true;
 	}
+
+	if(!test_stream_encoder_multithreaded_finish_write_error())
+		return false;
 
 	return true;
 }

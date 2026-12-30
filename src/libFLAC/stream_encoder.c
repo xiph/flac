@@ -1700,7 +1700,9 @@ FLAC_API FLAC__bool FLAC__stream_encoder_finish(FLAC__StreamEncoder *encoder)
 			FLAC__ASSERT(0);
 #endif
 		}
-		if(ok && encoder->private_->current_sample_number != 0) {
+		if(!ok)
+			error = true;
+		else if(encoder->private_->current_sample_number != 0) {
 			encoder->protected_->blocksize = encoder->private_->current_sample_number;
 			if(!resize_buffers_(encoder, encoder->protected_->blocksize)) {
 				/* the above function sets the state for us in case of an error */
