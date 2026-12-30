@@ -750,9 +750,12 @@ int parse_option(int short_option, const char *long_option, const char *option_a
 			{
 				char *end;
 				FLAC__int64 ix;
+				errno = 0;
 				ix = strtoll(option_argument, &end, 10);
 				if(0 == strlen(option_argument) || *end)
 					return usage_error("ERROR: --%s must be a number\n", long_option);
+				if(errno == ERANGE)
+					return usage_error("ERROR: --%s too large\n", long_option);
 				option_values.format_input_size = (FLAC__off_t)ix;
 				if(option_values.format_input_size != ix) /* check if FLAC__off_t is smaller than long long */
 					return usage_error("ERROR: --%s too large; this build of flac does not support filesizes over 2GB\n", long_option);
