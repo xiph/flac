@@ -653,7 +653,11 @@ static FLAC__bool read_from_flac_(foreign_metadata_t *fm, FILE *f, FLAC__Metadat
 						if(error) *error = "read error (020)";
 						return false;
 					}
-					fm->is_sowt = 0 == memcmp(buffer+26, "sowt", 2);
+					fm->is_sowt = 0 == memcmp(buffer+26, "sowt", 4);
+					fm->aifc_comm_length = length;
+				}
+				else if(length > 30) {
+					/* non-standard AIFF with extra bytes in the COMM chunk */
 					fm->aifc_comm_length = length;
 				}
 			}
