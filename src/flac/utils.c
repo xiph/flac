@@ -118,6 +118,8 @@ static FLAC__bool local__parse_cue_(const char *s, const char *end, uint32_t *tr
 	while(end? s < end : *s != '\0') {
 		c = *s++;
 		if(c >= '0' && c <= '9') {
+			if(t > (UINT32_MAX - 9) / 10) /* check for overflow */
+				return false;
 			t = t * 10 + (c - '0');
 			got_track = true;
 		}
@@ -129,6 +131,8 @@ static FLAC__bool local__parse_cue_(const char *s, const char *end, uint32_t *tr
 	while(end? s < end : *s != '\0') {
 		c = *s++;
 		if(c >= '0' && c <= '9') {
+			if(i > (UINT32_MAX - 9) / 10) /* check for overflow */
+				return false;
 			i = i * 10 + (c - '0');
 			got_index = true;
 		}
