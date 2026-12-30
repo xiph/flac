@@ -168,7 +168,7 @@ FLAC__bool remove_vc_all_except(const char *filename, FLAC__StreamMetadata *bloc
 		field_names[num_field_names] = separator+1;
 	}
 
-	if(num_field_names > 200) {
+	if(num_field_names == 200 && 0 != strchr(field_names[199], '=')) {
 		flac_fprintf(stderr, "%s: ERROR: too many field names\n", filename);
 		return false;
 	}

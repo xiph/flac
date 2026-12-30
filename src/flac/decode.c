@@ -426,7 +426,8 @@ FLAC__bool DecoderSession_process(DecoderSession *d)
 	/* set channel mapping */
 	/* currently FLAC order matches SMPTE/WAVEFORMATEXTENSIBLE order, so no reordering is necessary; see encode.c */
 	/* only the channel mask must be set if it was not already picked up from the WAVEFORMATEXTENSIBLE_CHANNEL_MASK tag */
-	if(!d->channel_map_none && d->channel_mask == 0) {
+	/* With foreign metadata no tag means the mask in the stored fmt chunk is 0. */
+	if(!d->channel_map_none && d->channel_mask == 0 && !(d->foreign_metadata && d->channels > 2)) {
 		if(d->channels == 1) {
 			d->channel_mask = 0x0004;
 		}
@@ -480,7 +481,8 @@ FLAC__bool DecoderSession_process(DecoderSession *d)
 #endif
 
 	/* write the WAVE/AIFF headers if necessary */
-	if(!d->analysis_mode && !d->test_only && d->format != FORMAT_RAW) {
+	/* without STREAMINFO the format is not known yet, the header is written with the first frame */
+	if(!d->analysis_mode && !d->test_only && d->format != FORMAT_RAW && (d->channels != 0 || d->fout == stdout)) {
 		if(!write_iff_headers(d->fout, d, d->total_samples)) {
 			d->abort_flag = true;
 			return false;
@@ -585,6 +587,11 @@ FLAC__bool verify_streaminfo(DecoderSession *d, FLAC__bool md5_failure)
 		flac__utils_printf(stderr, 1, "ERROR, MD5 signature mismatch\n");
 		ok = d->continue_through_decode_errors;
 	}
+	else if(d->got_stream_info && d->total_samples && (d->total_samples < d->samples_processed) && !d->analysis_mode && !d->test_only && d->format != FORMAT_RAW){
+		stats_print_name_and_stream_number(1, d->inbasefilename, d->stream_counter);
+		flac__utils_printf(stderr, 1, "ERROR, decoded number of samples is larger than the total number of samples set in the STREAMINFO\n");
+		ok = d->continue_through_decode_errors;
+	}
 	else if(d->got_stream_info && d->total_samples && (d->total_samples > d->samples_processed)){
 		stats_print_name_and_stream_number(1, d->inbasefilename, d->stream_counter);
 		flac__utils_printf(stderr, 1, "ERROR, decoded number of samples is smaller than the total number of samples set in the STREAMINFO\n");
@@ -671,7 +678,7 @@ FLAC__bool canonicalize_until_specification(utils__SkipUntilSpecification *spec,
 	}
 
 	/* special case: if "--until=-0", use the special value '0' to mean "end-of-stream" */
-	if(spec->is_relative && spec->value.samples == 0) {
+	if(spec->is_relative && spec->value.samples == 0 && !spec->is_relative_to_skip) {
 		spec->is_relative = false;
 		return true;
 	}
@@ -686,7 +693,7 @@ FLAC__bool canonicalize_until_specification(utils__SkipUntilSpecification *spec,
 
 	/* convert relative specifications to absolute */
 	if(spec->is_relative) {
-		if(spec->value.samples <= 0)
+		if(spec->value.samples <= 0 && !spec->is_relative_to_skip)
 			if (total_samples_in_input == 0) {
 				flac__utils_printf(stderr, 1, "%s: ERROR, cannot use --until relative to end when FLAC metadata has total sample count of 0\n", inbasefilename);
 				return false;
@@ -741,7 +748,7 @@ FLAC__bool write_iff_headers(FILE *f, DecoderSession *decoder_session, FLAC__uin
 			(data_size+1) & (~(FLAC__uint64)1);
 
 	FLAC__uint64 iff_size;
-	uint32_t foreign_metadata_size = 0; /* size of all non-audio non-fmt/COMM foreign metadata chunks */
+	FLAC__uint64 foreign_metadata_size = 0; /* size of all non-audio non-fmt/COMM foreign metadata chunks */
 	FLAC__bool preserve_dummy_cbsize = false;
 	foreign_metadata_t *fm = decoder_session->foreign_metadata;
 	size_t i;
@@ -797,7 +804,7 @@ FLAC__bool write_iff_headers(FILE *f, DecoderSession *decoder_session, FLAC__uin
 		/* +16+8 for data chunk header (GUID and size field) */
 		iff_size = 16 + 8 + 16 + calculate_total_riff_wave_fmt_chunk_size(format, is_waveformatextensible, preserve_dummy_cbsize) + 16 + 8 + foreign_metadata_size + aligned_data_size;
 	else if(format == FORMAT_AIFF)
-		iff_size = 46 + foreign_metadata_size + aligned_data_size;
+		iff_size = 16 + foreign_metadata_size + aligned_data_size + ((fm && fm->aifc_comm_length)?fm->aifc_comm_length:30);
 	else /* AIFF-C */
 		iff_size = 16 + foreign_metadata_size + aligned_data_size + (fm?fm->aifc_comm_length:36);
 
@@ -1121,6 +1128,13 @@ FLAC__bool write_aiff_form_comm_chunk(FILE *f, FLAC__uint64 samples, uint32_t bp
 				return false;
 		}
 	}
+	else {
+		/* non-standard AIFF with extra bytes in the COMM chunk */
+		for(i = 30; i < comm_length; i++) {
+			if(flac__utils_fwrite("\x00", 1, 1, f) != 1)
+				return false;
+		}
+	}
 
 
 
@@ -1338,6 +1352,14 @@ FLAC__StreamDecoderWriteStatus write_callback(const FLAC__StreamDecoder *decoder
 		/* must not have gotten STREAMINFO, save the sample rate from the frame header */
 		FLAC__ASSERT(!decoder_session->got_stream_info);
 		decoder_session->sample_rate = frame->header.sample_rate;
+
+		/* The header was not written before the first frame, because the format was not known */
+		if(!decoder_session->analysis_mode && !decoder_session->test_only && decoder_session->format != FORMAT_RAW && decoder_session->samples_processed == 0 && fout != stdout) {
+			if(!write_iff_headers(fout, decoder_session, 0)) {
+				flac__utils_printf_clear_stats(stderr, 1, "%s: ERROR: writing header\n", decoder_session->inbasefilename);
+				return FLAC__STREAM_DECODER_WRITE_STATUS_ABORT;
+			}
+		}
 	}
 
 	/*
@@ -1761,6 +1783,12 @@ void metadata_callback(const FLAC__StreamDecoder *decoder, const FLAC__StreamMet
 		}
 		if((FLAC__uint64)decoder_session->until_specification->value.samples > decoder_session->total_samples) {
 			flac__utils_printf(stderr, 1, "%s: ERROR specified cuepoints exceed length of file\n", decoder_session->inbasefilename);
+			decoder_session->abort_flag = true;
+			return;
+		}
+		if(decoder_session->cue_specification->has_end_point && decoder_session->until_specification->value.samples == 0) {
+			/* an until value of 0 means the end of the stream */
+			flac__utils_printf(stderr, 1, "%s: ERROR specified end point is at the start of the file\n", decoder_session->inbasefilename);
 			decoder_session->abort_flag = true;
 			return;
 		}

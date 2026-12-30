@@ -88,8 +88,11 @@ static FLAC__bool local__parse_timecode_(const char *s, double *value)
 	else
 		return false;
 	while(':' != (c = *s++)) {
-		if(c >= '0' && c <= '9')
+		if(c >= '0' && c <= '9') {
+			if(i > (UINT32_MAX - 9) / 10) /* check for overflow */
+				return false;
 			i = i * 10 + (c - '0');
+		}
 		else
 			return false;
 	}
@@ -115,6 +118,8 @@ static FLAC__bool local__parse_cue_(const char *s, const char *end, uint32_t *tr
 	while(end? s < end : *s != '\0') {
 		c = *s++;
 		if(c >= '0' && c <= '9') {
+			if(t > (UINT32_MAX - 9) / 10) /* check for overflow */
+				return false;
 			t = t * 10 + (c - '0');
 			got_track = true;
 		}
@@ -126,6 +131,8 @@ static FLAC__bool local__parse_cue_(const char *s, const char *end, uint32_t *tr
 	while(end? s < end : *s != '\0') {
 		c = *s++;
 		if(c >= '0' && c <= '9') {
+			if(i > (UINT32_MAX - 9) / 10) /* check for overflow */
+				return false;
 			i = i * 10 + (c - '0');
 			got_index = true;
 		}
@@ -333,6 +340,7 @@ FLAC__bool flac__utils_parse_skip_until_specification(const char *s, utils__Skip
 	spec->is_relative = false;
 	spec->value_is_samples = true;
 	spec->value.samples = 0;
+	spec->is_relative_to_skip = false;
 
 	if(0 != s) {
 		if(s[0] == '-') {
@@ -342,6 +350,7 @@ FLAC__bool flac__utils_parse_skip_until_specification(const char *s, utils__Skip
 		}
 		else if(s[0] == '+') {
 			spec->is_relative = true;
+			spec->is_relative_to_skip = true;
 			s++;
 		}
 

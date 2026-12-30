@@ -624,6 +624,12 @@ static FLAC__bool read_from_flac_(foreign_metadata_t *fm, FILE *f, FLAC__Metadat
 					return false;
 				}
 				fm->format_block = fm->num_blocks;
+				/* skip the rest of the GUID and the size, then read the format code */
+				if(fread(buffer+4, 1, 22, f) != 22) {
+					if(error) *error = "read error (020)";
+					return false;
+				}
+				fm->is_wavefmtex = 0 == memcmp(buffer+24, "\xfe\xff", 2);
 			}
 			else if(!memcmp(buffer, "data", 4)) { /* use first 4 bytes instead of whole GUID */
 				if(fm->audio_block) {
@@ -653,7 +659,11 @@ static FLAC__bool read_from_flac_(foreign_metadata_t *fm, FILE *f, FLAC__Metadat
 						if(error) *error = "read error (020)";
 						return false;
 					}
-					fm->is_sowt = 0 == memcmp(buffer+26, "sowt", 2);
+					fm->is_sowt = 0 == memcmp(buffer+26, "sowt", 4);
+					fm->aifc_comm_length = length;
+				}
+				else if(length > 30) {
+					/* non-standard AIFF with extra bytes in the COMM chunk */
 					fm->aifc_comm_length = length;
 				}
 			}
@@ -740,6 +750,24 @@ static FLAC__bool write_to_iff_(foreign_metadata_t *fm, FILE *fin, FILE *fout, F
 		/* Now seek back */
 		if(fseeko(fout, ((FLAC__int32)(fm->aifc_comm_length) * -1) + 4, SEEK_CUR) < 0) {
 			if(error) *error = "seek failed in AIFF-C file";
+			return false;
+		}
+	}
+	else if(fm->type == FOREIGN_BLOCK_TYPE__AIFF && fm->aifc_comm_length > 30) {
+		/* Need to restore the extra bytes of a non-standard COMM chunk */
+		if(fseeko(fout, 26, SEEK_CUR) < 0) {
+			if(error) *error = "seek failed in AIFF file";
+			return false;
+		}
+		if(fseeko(fin, fm->blocks[i].offset+26, SEEK_SET) < 0) {
+			if(error) *error = "seek failed in FLAC file";
+			return false;
+		}
+		if(!copy_data_(fin, fout, fm->aifc_comm_length-30, error, "read failed in FLAC file", "write failed in WAVE/AIFF file"))
+			return false;
+		/* Now seek back */
+		if(fseeko(fout, ((FLAC__int32)(fm->aifc_comm_length) * -1) + 4, SEEK_CUR) < 0) {
+			if(error) *error = "seek failed in AIFF file";
 			return false;
 		}
 	}

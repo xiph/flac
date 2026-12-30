@@ -417,6 +417,10 @@ static FLAC__bool get_sample_info_wave(EncoderSession *e, encode_options_t optio
 					return false;
 				}
 				shift = bps - (uint32_t)x;
+				if((bps+7)/8 * channels != block_align) {
+					flac__utils_printf(stderr, 1, "%s: ERROR: WAVEFORMATEXTENSIBLE file has block alignment=%u, bits-per-sample=%u, channels=%u\n", e->inbasefilename, block_align, bps, channels);
+					return false;
+				}
 				/* channel mask */
 				if(!read_uint32(e->fin, /*big_endian=*/false, &channel_mask, e->inbasefilename))
 					return false;
@@ -627,10 +631,6 @@ static FLAC__bool get_sample_info_aiff(EncoderSession *e, encode_options_t optio
 			if(!read_uint16(e->fin, /*big_endian=*/true, &x, e->inbasefilename))
 				return false;
 			channels = (uint32_t)x;
-			if(channels > 2 && !options.channel_map_none) {
-				flac__utils_printf(stderr, 1, "%s: ERROR: unsupported number of channels %u for AIFF\n", e->inbasefilename, channels);
-				return false;
-			}
 
 			/* number of sample frames */
 			if(!read_uint32(e->fin, /*big_endian=*/true, &xx, e->inbasefilename))
@@ -1362,7 +1362,7 @@ int flac__encode_file(FILE *infile, FLAC__off_t infilesize, const char *infilena
 					/* Exit loop if we get two or more consecutive FLAC__STREAM_DECODER_END_OF_STREAM events. */
 					if(consecutive_eos_count >= 2) {
 						flac__utils_printf(stderr, 1, "%s: ERROR: %d consecutive FLAC__STREAM_DECODER_END_OF_STREAM events.\n", encoder_session.inbasefilename, consecutive_eos_count);
-						break;
+						return EncoderSession_finish_error(&encoder_session);
 					}
 
 					if(decoder_state == FLAC__STREAM_DECODER_ABORTED || !FLAC__stream_decoder_process_single(encoder_session.fmt.flac.decoder)) {
@@ -2263,7 +2263,7 @@ FLAC__bool canonicalize_until_specification(utils__SkipUntilSpecification *spec,
 	}
 
 	/* special case: if "--until=-0", use the special value '0' to mean "end-of-stream" */
-	if(spec->is_relative && spec->value.samples == 0) {
+	if(spec->is_relative && spec->value.samples == 0 && !spec->is_relative_to_skip) {
 		spec->is_relative = false;
 		return true;
 	}
@@ -2278,7 +2278,7 @@ FLAC__bool canonicalize_until_specification(utils__SkipUntilSpecification *spec,
 
 	/* convert relative specifications to absolute */
 	if(spec->is_relative) {
-		if(spec->value.samples <= 0)
+		if(spec->value.samples <= 0 && !spec->is_relative_to_skip)
 			spec->value.samples += (FLAC__int64)total_samples_in_input;
 		else
 			spec->value.samples += skip;
@@ -2633,6 +2633,11 @@ FLAC__StreamDecoderWriteStatus flac_decoder_write_callback(const FLAC__StreamDec
 		data->fatal_error = true;
 		return FLAC__STREAM_DECODER_WRITE_STATUS_ABORT;
 	}
+	if(frame->header.sample_rate != e->info.sample_rate) {
+		print_error_with_state(e, "ERROR: sample rate of input changed mid-stream");
+		data->fatal_error = true;
+		return FLAC__STREAM_DECODER_WRITE_STATUS_ABORT;
+	}
 	if(frame->header.bits_per_sample > e->info.bits_per_sample) {
 		print_error_with_state(e, "ERROR: bits-per-sample of input changed mid-stream");
 		data->fatal_error = true;
@@ -2920,7 +2925,7 @@ FLAC__bool read_sane_extended(FILE *f, FLAC__uint32 *val, const char *fn)
 		return false;
 	e = ((FLAC__uint16)(buf[0])<<8 | (FLAC__uint16)(buf[1]))-0x3FFF;
 	shift = 63-e;
-	if((buf[0]>>7)==1U || e<0 || e>=63) {
+	if((buf[0]>>7)==1U || e<0 || e>31) {
 		flac__utils_printf(stderr, 1, "%s: ERROR: invalid floating-point value\n", fn);
 		return false;
 	}

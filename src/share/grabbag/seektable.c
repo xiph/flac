@@ -52,7 +52,9 @@ FLAC__bool grabbag__seektable_convert_specification_to_template(const char *spec
 					if(0 != spec_has_real_points)
 						*spec_has_real_points = true;
 					if(!only_explicit_placeholders) {
-						const int n = (uint32_t)atoi(pt);
+						const unsigned long long n = strtoull(pt, 0, 10);
+						if(n > UINT32_MAX)
+							return false;
 						if(n > 0)
 							if(!FLAC__metadata_object_seektable_template_append_spaced_points(seektable_template, (uint32_t)n, total_samples_to_encode))
 								return false;
@@ -66,7 +68,8 @@ FLAC__bool grabbag__seektable_convert_specification_to_template(const char *spec
 					if(!only_explicit_placeholders) {
 						const double sec = atof(pt);
 						if(sec > 0.0) {
-							uint32_t samples = (uint32_t)(sec * (double)sample_rate);
+							/* A spacing which does not fit means one point, at sample 0. */
+							uint32_t samples = sec * (double)sample_rate < (double)UINT32_MAX ? (uint32_t)(sec * (double)sample_rate) : UINT32_MAX;
 							/* Restrict seekpoints to two per second of audio. */
 							samples = samples < sample_rate / 2 ? sample_rate / 2 : samples;
 							if(samples > 0) {
@@ -85,7 +88,7 @@ FLAC__bool grabbag__seektable_convert_specification_to_template(const char *spec
 					char *endptr;
 					const FLAC__int64 n = (FLAC__int64)strtoll(pt, &endptr, 10);
 					if(
-						(n > 0 || (endptr > pt && *endptr == ';')) && /* is a valid number (extra check needed for "0") */
+						(n > 0 || (n == 0 && endptr > pt && *endptr == ';')) && /* is a valid number (extra check needed for "0") */
 						(total_samples_to_encode == 0 || (FLAC__uint64)n < total_samples_to_encode) /* number is not >= the known total_samples_to_encode */
 					)
 						if(!FLAC__metadata_object_seektable_template_append_point(seektable_template, (FLAC__uint64)n))

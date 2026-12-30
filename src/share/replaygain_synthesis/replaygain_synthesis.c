@@ -264,7 +264,7 @@ static int64_t dither_output_(DitherContext *d, FLAC__bool do_dithering, int sha
 		return val;
 	}
 
-	return ROUND64(d, Sum);
+	return ROUND64(d, Sum) & d->Mask;
 }
 
 #if 0

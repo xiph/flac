@@ -750,9 +750,12 @@ int parse_option(int short_option, const char *long_option, const char *option_a
 			{
 				char *end;
 				FLAC__int64 ix;
+				errno = 0;
 				ix = strtoll(option_argument, &end, 10);
 				if(0 == strlen(option_argument) || *end)
 					return usage_error("ERROR: --%s must be a number\n", long_option);
+				if(errno == ERANGE)
+					return usage_error("ERROR: --%s too large\n", long_option);
 				option_values.format_input_size = (FLAC__off_t)ix;
 				if(option_values.format_input_size != ix) /* check if FLAC__off_t is smaller than long long */
 					return usage_error("ERROR: --%s too large; this build of flac does not support filesizes over 2GB\n", long_option);
@@ -862,9 +865,9 @@ int parse_option(int short_option, const char *long_option, const char *option_a
 #endif
 		else if(0 == strcmp(long_option, "endian")) {
 			FLAC__ASSERT(0 != option_argument);
-			if(0 == strncmp(option_argument, "big", strlen(option_argument)))
+			if(option_argument[0] != '\0' && 0 == strncmp(option_argument, "big", strlen(option_argument)))
 				option_values.format_is_big_endian = true;
-			else if(0 == strncmp(option_argument, "little", strlen(option_argument)))
+			else if(option_argument[0] != '\0' && 0 == strncmp(option_argument, "little", strlen(option_argument)))
 				option_values.format_is_big_endian = false;
 			else
 				return usage_error("ERROR: argument to --endian must be \"big\" or \"little\"\n");
@@ -883,9 +886,9 @@ int parse_option(int short_option, const char *long_option, const char *option_a
 		}
 		else if(0 == strcmp(long_option, "sign")) {
 			FLAC__ASSERT(0 != option_argument);
-			if(0 == strncmp(option_argument, "signed", strlen(option_argument)))
+			if(option_argument[0] != '\0' && 0 == strncmp(option_argument, "signed", strlen(option_argument)))
 				option_values.format_is_unsigned_samples = false;
-			else if(0 == strncmp(option_argument, "unsigned", strlen(option_argument)))
+			else if(option_argument[0] != '\0' && 0 == strncmp(option_argument, "unsigned", strlen(option_argument)))
 				option_values.format_is_unsigned_samples = true;
 			else
 				return usage_error("ERROR: argument to --sign must be \"signed\" or \"unsigned\"\n");
@@ -1098,6 +1101,8 @@ int parse_option(int short_option, const char *long_option, const char *option_a
 				{
 					uint32_t i ;
 					FLAC__ASSERT(0 != option_argument);
+					if(strspn(option_argument, "0123456789") != strlen(option_argument) || option_argument[0] == '\0')
+						return usage_error("ERROR: invalid LPC order (-%c) '%s', must be a number\n", short_option, option_argument);
 					i = atoi(option_argument);
 					if(i > FLAC__MAX_LPC_ORDER)
 						return usage_error("ERROR: invalid LPC order (-%c) '%d', must be >= %u and <= %u\n", short_option, i, 0, FLAC__MAX_LPC_ORDER);
@@ -1925,7 +1930,7 @@ int decode_file(const char *infilename)
 	else if(foreign_metadata != NULL) {
 		if(foreign_metadata->is_wavefmtex)
 			output_subformat = SUBFORMAT_WAVE_EXTENSIBLE;
-		else if(output_format == FORMAT_WAVE)
+		else if(output_format == FORMAT_WAVE || output_format == FORMAT_WAVE64 || output_format == FORMAT_RF64)
 			output_subformat = SUBFORMAT_WAVE_PCM;
 		else if(foreign_metadata->is_aifc) {
 			if(foreign_metadata->is_sowt)
