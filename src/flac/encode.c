@@ -2633,6 +2633,11 @@ FLAC__StreamDecoderWriteStatus flac_decoder_write_callback(const FLAC__StreamDec
 		data->fatal_error = true;
 		return FLAC__STREAM_DECODER_WRITE_STATUS_ABORT;
 	}
+	if(frame->header.sample_rate != e->info.sample_rate) {
+		print_error_with_state(e, "ERROR: sample rate of input changed mid-stream");
+		data->fatal_error = true;
+		return FLAC__STREAM_DECODER_WRITE_STATUS_ABORT;
+	}
 	if(frame->header.bits_per_sample > e->info.bits_per_sample) {
 		print_error_with_state(e, "ERROR: bits-per-sample of input changed mid-stream");
 		data->fatal_error = true;
