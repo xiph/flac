@@ -1777,6 +1777,12 @@ void metadata_callback(const FLAC__StreamDecoder *decoder, const FLAC__StreamMet
 			decoder_session->abort_flag = true;
 			return;
 		}
+		if(decoder_session->cue_specification->has_end_point && decoder_session->until_specification->value.samples == 0) {
+			/* an until value of 0 means the end of the stream */
+			flac__utils_printf(stderr, 1, "%s: ERROR specified end point is at the start of the file\n", decoder_session->inbasefilename);
+			decoder_session->abort_flag = true;
+			return;
+		}
 		if(decoder_session->skip_specification->value.samples > decoder_session->until_specification->value.samples) {
 			flac__utils_printf(stderr, 1, "%s: ERROR specified end point is before specified starting point\n", decoder_session->inbasefilename);
 			decoder_session->abort_flag = true;
