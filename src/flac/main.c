@@ -862,9 +862,9 @@ int parse_option(int short_option, const char *long_option, const char *option_a
 #endif
 		else if(0 == strcmp(long_option, "endian")) {
 			FLAC__ASSERT(0 != option_argument);
-			if(0 == strncmp(option_argument, "big", strlen(option_argument)))
+			if(option_argument[0] != '\0' && 0 == strncmp(option_argument, "big", strlen(option_argument)))
 				option_values.format_is_big_endian = true;
-			else if(0 == strncmp(option_argument, "little", strlen(option_argument)))
+			else if(option_argument[0] != '\0' && 0 == strncmp(option_argument, "little", strlen(option_argument)))
 				option_values.format_is_big_endian = false;
 			else
 				return usage_error("ERROR: argument to --endian must be \"big\" or \"little\"\n");
@@ -883,9 +883,9 @@ int parse_option(int short_option, const char *long_option, const char *option_a
 		}
 		else if(0 == strcmp(long_option, "sign")) {
 			FLAC__ASSERT(0 != option_argument);
-			if(0 == strncmp(option_argument, "signed", strlen(option_argument)))
+			if(option_argument[0] != '\0' && 0 == strncmp(option_argument, "signed", strlen(option_argument)))
 				option_values.format_is_unsigned_samples = false;
-			else if(0 == strncmp(option_argument, "unsigned", strlen(option_argument)))
+			else if(option_argument[0] != '\0' && 0 == strncmp(option_argument, "unsigned", strlen(option_argument)))
 				option_values.format_is_unsigned_samples = true;
 			else
 				return usage_error("ERROR: argument to --sign must be \"signed\" or \"unsigned\"\n");
