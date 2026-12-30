@@ -585,6 +585,11 @@ FLAC__bool verify_streaminfo(DecoderSession *d, FLAC__bool md5_failure)
 		flac__utils_printf(stderr, 1, "ERROR, MD5 signature mismatch\n");
 		ok = d->continue_through_decode_errors;
 	}
+	else if(d->got_stream_info && d->total_samples && (d->total_samples < d->samples_processed) && !d->analysis_mode && !d->test_only && d->format != FORMAT_RAW){
+		stats_print_name_and_stream_number(1, d->inbasefilename, d->stream_counter);
+		flac__utils_printf(stderr, 1, "ERROR, decoded number of samples is larger than the total number of samples set in the STREAMINFO\n");
+		ok = d->continue_through_decode_errors;
+	}
 	else if(d->got_stream_info && d->total_samples && (d->total_samples > d->samples_processed)){
 		stats_print_name_and_stream_number(1, d->inbasefilename, d->stream_counter);
 		flac__utils_printf(stderr, 1, "ERROR, decoded number of samples is smaller than the total number of samples set in the STREAMINFO\n");
