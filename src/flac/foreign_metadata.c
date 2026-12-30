@@ -747,6 +747,24 @@ static FLAC__bool write_to_iff_(foreign_metadata_t *fm, FILE *fin, FILE *fout, F
 			return false;
 		}
 	}
+	else if(fm->type == FOREIGN_BLOCK_TYPE__AIFF && fm->aifc_comm_length > 30) {
+		/* Need to restore the extra bytes of a non-standard COMM chunk */
+		if(fseeko(fout, 26, SEEK_CUR) < 0) {
+			if(error) *error = "seek failed in AIFF file";
+			return false;
+		}
+		if(fseeko(fin, fm->blocks[i].offset+26, SEEK_SET) < 0) {
+			if(error) *error = "seek failed in FLAC file";
+			return false;
+		}
+		if(!copy_data_(fin, fout, fm->aifc_comm_length-30, error, "read failed in FLAC file", "write failed in WAVE/AIFF file"))
+			return false;
+		/* Now seek back */
+		if(fseeko(fout, ((FLAC__int32)(fm->aifc_comm_length) * -1) + 4, SEEK_CUR) < 0) {
+			if(error) *error = "seek failed in AIFF file";
+			return false;
+		}
+	}
 	if(fseeko(fout, offset2, SEEK_SET) < 0) {
 		if(error) *error = "seek failed in WAVE/AIFF file (006)";
 		return false;

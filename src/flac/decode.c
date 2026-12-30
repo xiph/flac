@@ -803,7 +803,7 @@ FLAC__bool write_iff_headers(FILE *f, DecoderSession *decoder_session, FLAC__uin
 		/* +16+8 for data chunk header (GUID and size field) */
 		iff_size = 16 + 8 + 16 + calculate_total_riff_wave_fmt_chunk_size(format, is_waveformatextensible, preserve_dummy_cbsize) + 16 + 8 + foreign_metadata_size + aligned_data_size;
 	else if(format == FORMAT_AIFF)
-		iff_size = 46 + foreign_metadata_size + aligned_data_size;
+		iff_size = 16 + foreign_metadata_size + aligned_data_size + ((fm && fm->aifc_comm_length)?fm->aifc_comm_length:30);
 	else /* AIFF-C */
 		iff_size = 16 + foreign_metadata_size + aligned_data_size + (fm?fm->aifc_comm_length:36);
 
@@ -1123,6 +1123,13 @@ FLAC__bool write_aiff_form_comm_chunk(FILE *f, FLAC__uint64 samples, uint32_t bp
 				return false;
 		}
 		for(i = 34; i < comm_length; i++) {
+			if(flac__utils_fwrite("\x00", 1, 1, f) != 1)
+				return false;
+		}
+	}
+	else {
+		/* non-standard AIFF with extra bytes in the COMM chunk */
+		for(i = 30; i < comm_length; i++) {
 			if(flac__utils_fwrite("\x00", 1, 1, f) != 1)
 				return false;
 		}
