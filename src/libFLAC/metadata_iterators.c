@@ -3343,9 +3343,37 @@ FLAC__bool simple_iterator_copy_file_postfix_(FLAC__Metadata_SimpleIterator *ite
 	}
 
 	(void)fclose(iterator->file);
+	iterator->file = 0;
 
-	if(!transport_tempfile_(iterator->filename, tempfile, tempfilename, &iterator->status))
+	if(!transport_tempfile_(iterator->filename, tempfile, tempfilename, &iterator->status)) {
+		/* The original file is unchanged but was closed above.  Reopen it and
+		 * restore the current block so the caller can keep using the iterator.
+		 */
+		const FLAC__bool read_only = !iterator->is_writable;
+		const FLAC__Metadata_SimpleIteratorStatus transport_status = iterator->status;
+
+		if(read_only || 0 == (iterator->file = flac_fopen(iterator->filename, "r+b"))) {
+			iterator->is_writable = false;
+			if(read_only || errno == EACCES) {
+				if(0 == (iterator->file = flac_fopen(iterator->filename, "rb"))) {
+					iterator->status = transport_status;
+					return false;
+				}
+			}
+			else {
+				iterator->file = 0;
+				iterator->status = transport_status;
+				return false;
+			}
+		}
+
+		if(0 != fseeko(iterator->file, save_offset, SEEK_SET))
+			iterator->status = FLAC__METADATA_SIMPLE_ITERATOR_STATUS_SEEK_ERROR;
+		else if(read_metadata_block_header_(iterator))
+			iterator->status = transport_status;
+
 		return false;
+	}
 
 	if(iterator->has_stats)
 		set_file_stats_(iterator->filename, &iterator->stats);
