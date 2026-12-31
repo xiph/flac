@@ -1466,17 +1466,20 @@ static FLAC__bool test_level_1_(void)
 }
 
 #ifndef _WIN32
-/* If renaming the tempfile fails, the iterator must still be safe to use and delete */
+/*
+ * If renaming the tempfile fails, the iterator must still be safe to use and delete.
+ * The rename is made to fail by removing write permission from the directory that
+ * holds the file.  The tempfile itself is created beforehand, because a read-only
+ * directory would otherwise prevent creating it.  Root ignores the directory
+ * permissions, so the test is skipped when running as root.
+ */
 static FLAC__bool test_level_1_rename_failure_(void)
 {
 	/* "fLaC", a STREAMINFO block and a last PADDING block of 16 bytes */
 	FLAC__byte data[4 + 38 + 20] = { 'f','L','a','C', 0,0,0,34, 0x10,0,0x10,0, 0,0,0,0,0,0, 0x0a,0xc4,0x42,0xf0 };
-	const char *dirname = "metadata_symlink.dir";
-	const char *subdirname = "metadata_symlink.dir/metadata_symlink_sub";
-	const char *filename = "metadata_symlink.dir/metadata_symlink_sub/real.flac";
-	const char *linkname = "metadata_symlink.dir/link.flac";
-	/* relative to the link's directory, but not to the current directory */
-	const char *target = "metadata_symlink_sub/real.flac";
+	const char *dirname = "metadata_readonly.dir";
+	const char *filename = "metadata_readonly.dir/test.flac";
+	const char *tempfilename = "metadata_readonly.dir/test.flac.metadata_edit";
 	FLAC__Metadata_SimpleIterator *iterator;
 	FLAC__StreamMetadata *block, *padding;
 	FLAC__bool ok, result = true;
@@ -1484,35 +1487,45 @@ static FLAC__bool test_level_1_rename_failure_(void)
 
 	printf("\n\n++++++ testing level 1 interface with a failing rename\n");
 
+	if(0 == geteuid()) {
+		printf("skipping: running as root\n");
+		return true;
+	}
+
 	data[42] = 0x80 | FLAC__METADATA_TYPE_PADDING;
 	data[45] = 16;
 
 	/* clean up leftovers from an earlier crashed run */
-	(void)flac_unlink(linkname);
-	(void)flac_unlink("metadata_symlink.dir/link.flac.metadata_edit");
+	(void)flac_chmod(dirname, 0700);
+	(void)flac_unlink(tempfilename);
 	(void)flac_unlink(filename);
-	(void)rmdir(subdirname);
 	(void)rmdir(dirname);
 
-	if(0 != mkdir(dirname, 0700) || 0 != mkdir(subdirname, 0700))
-		return die_("creating directories");
+	if(0 != mkdir(dirname, 0700))
+		return die_("creating directory");
 	if(0 == (file = flac_fopen(filename, "wb")))
 		return die_("creating the file");
 	ok = fwrite(data, 1, sizeof(data), file) == sizeof(data);
 	if(0 != fclose(file) || !ok)
 		return die_("writing the file");
-	if(0 != symlink(target, linkname))
-		return die_("creating the symlink");
 
 	if(0 == (iterator = FLAC__metadata_simple_iterator_new()))
 		return die_("FLAC__metadata_simple_iterator_new()");
-	if(!FLAC__metadata_simple_iterator_init(iterator, linkname, /*read_only=*/false, /*preserve_file_stats=*/false))
+	if(!FLAC__metadata_simple_iterator_init(iterator, filename, /*read_only=*/false, /*preserve_file_stats=*/false))
 		return die_ss_("FLAC__metadata_simple_iterator_init()", iterator);
 	if(!FLAC__metadata_simple_iterator_next(iterator))
 		return die_("iterator ended early\n");
 
 	printf("delete PADDING block, must fail\n");
-	if(FLAC__metadata_simple_iterator_delete_block(iterator, false))
+	if(0 == (file = flac_fopen(tempfilename, "wb")))
+		return die_("creating the tempfile placeholder");
+	if(0 != fclose(file))
+		return die_("creating the tempfile placeholder");
+	if(0 != flac_chmod(dirname, 0500))
+		return die_("making the directory read-only");
+	ok = FLAC__metadata_simple_iterator_delete_block(iterator, false);
+	(void)flac_chmod(dirname, 0700);
+	if(ok)
 		return die_("FLAC__metadata_simple_iterator_delete_block() should have returned false");
 	if(FLAC__metadata_simple_iterator_status(iterator) != FLAC__METADATA_SIMPLE_ITERATOR_STATUS_RENAME_ERROR)
 		return die_ss_("expected FLAC__METADATA_SIMPLE_ITERATOR_STATUS_RENAME_ERROR", iterator);
@@ -1571,7 +1584,20 @@ static FLAC__bool test_level_1_rename_failure_(void)
 		goto cleanup;
 	}
 	padding->length = 32;
+	if(0 == (file = flac_fopen(tempfilename, "wb"))) {
+		FLAC__metadata_object_delete(padding);
+		(void)die_("creating the tempfile placeholder");
+		result = false;
+		goto cleanup;
+	}
+	if(0 != fclose(file) || 0 != flac_chmod(dirname, 0500)) {
+		FLAC__metadata_object_delete(padding);
+		(void)die_("preparing the read-only directory");
+		result = false;
+		goto cleanup;
+	}
 	ok = FLAC__metadata_simple_iterator_set_block(iterator, padding, false);
+	(void)flac_chmod(dirname, 0700);
 	FLAC__metadata_object_delete(padding);
 	if(ok) {
 		(void)die_("FLAC__metadata_simple_iterator_set_block() should have returned false");
@@ -1600,7 +1626,9 @@ cleanup:
 	printf("delete iterator\n");
 	FLAC__metadata_simple_iterator_delete(iterator);
 
-	if(0 != flac_unlink(linkname) || 0 != flac_unlink(filename) || 0 != rmdir(subdirname) || 0 != rmdir(dirname))
+	(void)flac_chmod(dirname, 0700);
+	(void)flac_unlink(tempfilename);
+	if(0 != flac_unlink(filename) || 0 != rmdir(dirname))
 		return die_("removing temporary files");
 
 	return result;

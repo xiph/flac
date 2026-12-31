@@ -3369,9 +3369,8 @@ FLAC__bool simple_iterator_copy_file_postfix_(FLAC__Metadata_SimpleIterator *ite
 
 		if(0 != fseeko(iterator->file, save_offset, SEEK_SET))
 			iterator->status = FLAC__METADATA_SIMPLE_ITERATOR_STATUS_SEEK_ERROR;
-		else
-			(void)read_metadata_block_header_(iterator);
-		iterator->status = transport_status;
+		else if(read_metadata_block_header_(iterator))
+			iterator->status = transport_status;
 
 		return false;
 	}
