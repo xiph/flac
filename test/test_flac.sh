@@ -858,6 +858,21 @@ rm -rf $in_dir $out_dir
 # test --cue
 ############################################################################
 
+############################################################################
+# test that --until at the end of the input does not trigger a warning
+############################################################################
+
+run_flac --force $wav_eopt -o until.flac 50c.wav || die "ERROR generating FLAC file"
+for until in "--until=50" "--skip=10 --until=50" "--skip=10 --until=+40" ; do
+	echo $ECHO_N "testing $until (decode) for warnings... " $ECHO_C
+	flac${EXE} $SILENT --force --decode $until -o until.wav until.flac 2>until.log || die "ERROR decoding FLAC file"
+	if grep WARNING until.log ; then
+		die "ERROR: unexpected warning"
+	fi
+	echo OK
+done
+rm -f until.flac until.wav until.log
+
 #
 # create the cue sheet
 #

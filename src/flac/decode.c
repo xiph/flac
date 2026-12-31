@@ -544,7 +544,11 @@ FLAC__bool DecoderSession_process(DecoderSession *d)
 		print_error_with_state(d, "ERROR during decoding");
 		return false;
 	}
-	else if(d->until_specification->value.samples > 0 && !d->aborting_due_to_until) {
+	else if(
+		d->until_specification->value.samples > 0 && !d->aborting_due_to_until &&
+		/* when --until is exactly the end of the input, decoding ends without aborting */
+		(FLAC__uint64)d->skip_specification->value.samples + d->samples_processed < (FLAC__uint64)d->until_specification->value.samples
+	) {
 		flac__utils_printf(stderr, 1, "%s: WARNING, input file ended before --until value was reached\n", d->inbasefilename);
 	}
 
