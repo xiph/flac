@@ -858,6 +858,20 @@ rm -rf $in_dir $out_dir
 # test --cue
 ############################################################################
 
+############################################################################
+# test decoding to a pipe
+############################################################################
+
+run_flac --force $wav_eopt -o pipe.flac 50c.wav || die "ERROR generating FLAC file"
+for format in wave64 rf64 aiff ; do
+	echo $ECHO_N "testing decoding to a pipe with --force-$format-format... " $ECHO_C
+	run_flac --force --decode --force-$format-format -o pipe.cmp1 pipe.flac || die "ERROR decoding to file"
+	run_flac --decode --force-$format-format --stdout pipe.flac | cat > pipe.cmp2
+	cmp pipe.cmp1 pipe.cmp2 || die "ERROR: output to a pipe differs from output to a file"
+	echo OK
+done
+rm -f pipe.flac pipe.cmp1 pipe.cmp2
+
 #
 # create the cue sheet
 #

@@ -891,7 +891,8 @@ FLAC__bool write_iff_headers(FILE *f, DecoderSession *decoder_session, FLAC__uin
 			return false;
 
 		if(format == FORMAT_WAVE64) {
-			unsigned padding = ((8 - ftello(f) % 8) % 8);
+			/* don't use ftello() here, the output might be a pipe */
+			const size_t padding = (size_t)(calculate_total_riff_wave_fmt_chunk_size(format, is_waveformatextensible, preserve_dummy_cbsize) - calculate_wave64_fmt_chunk_size_field(is_waveformatextensible, preserve_dummy_cbsize));
 			if(padding > 0) {
 				/* fmt chunk must be padded in order to align with 8-byte alignment */
 				if(flac__utils_fwrite("\x00\x00\x00\x00\x00\x00\x00", 1, padding, f) != padding)
