@@ -486,7 +486,8 @@ typedef struct FLAC__StreamEncoderPrivate {
 	uint32_t num_threadtasks;
 #ifdef FLAC__USE_THREADS
 	uint32_t num_created_threads;
-	uint32_t next_thread; /* This is the next thread that needs start, or needs to finish and be restarted */
+	FLAC__bool thread_creation_failed; /* If true, make do with the threads created so far */
+	uint32_t next_thread; /* This is the next threadtask that needs to be populated, or needs to finish and be reused */
 	uint32_t num_started_threadtasks;
 	uint32_t num_available_threadtasks; /* Number of threadtasks that are available to work on */
 	uint32_t num_running_threads;
@@ -2682,6 +2683,7 @@ void set_defaults_(FLAC__StreamEncoder *encoder)
 	encoder->private_->num_threadtasks = 1;
 #ifdef FLAC__USE_THREADS
 	encoder->private_->num_created_threads = 1;
+	encoder->private_->thread_creation_failed = false;
 	encoder->private_->next_thread = 1;
 	encoder->private_->num_running_threads = 1;
 	encoder->private_->num_started_threadtasks = 1;
@@ -3437,8 +3439,20 @@ FLAC__bool process_frame_(FLAC__StreamEncoder *encoder, FLAC__bool is_last_block
 	FLAC__uint16 crc;
 #ifdef FLAC__USE_THREADS
 	uint32_t i;
-#endif
+
+	if(encoder->protected_->num_threads > 1 && !is_last_block && !encoder->private_->thread_creation_failed && encoder->private_->num_created_threads < encoder->protected_->num_threads) {
+		/* Create a new thread. If that fails, continue with the threads that were created already */
+		if(FLAC__thrd_create(&encoder->private_->thread[encoder->private_->num_created_threads], process_frame_thread_, encoder) == FLAC__thrd_success)
+			encoder->private_->num_created_threads++;
+		else
+			encoder->private_->thread_creation_failed = true;
+	}
+
+	/* If not a single thread could be created, there is nothing to hand work to, so do everything here */
+	if(encoder->protected_->num_threads < 2 || is_last_block || encoder->private_->num_created_threads < 2) {
+#else
 	if(encoder->protected_->num_threads < 2 || is_last_block) {
+#endif
 
 		FLAC__ASSERT(encoder->protected_->state == FLAC__STREAM_ENCODER_OK);
 
@@ -3491,9 +3505,10 @@ FLAC__bool process_frame_(FLAC__StreamEncoder *encoder, FLAC__bool is_last_block
 #ifdef FLAC__USE_THREADS
 		/* This bit is quite complicated, so here are some pointers:
 		 *
-		 * When this bit of code is reached for the first time, new threads are spawned and
-		 * threadtasks are populated until the total number of threads equals the requested number
-		 * of threads. Next, threadtasks are populated until they there are no more available.
+		 * At the start, each call of this function first spawns a new thread (see above) and then
+		 * populates a threadtask, until the total number of threads equals the requested number of
+		 * threads or creating a thread fails. Next, threadtasks are populated until there are no
+		 * more available.
 		 * Next, this main thread checks whether the threadtask that is due chronologically is
 		 * done. If it is, the bitbuffer is written and the threadtask memory reused for the next
 		 * frame. If it is not done, the main thread checks whether there is enough work left in the
@@ -3501,8 +3516,7 @@ FLAC__bool process_frame_(FLAC__StreamEncoder *encoder, FLAC__bool is_last_block
 		 * If not a lot of work is left, the main thread goes to sleep until the frame due first is
 		 * finished.
 		 *
-		 * - encoder->private_->next_thread is the number of the next thread to be created or, when
-		 *    the required number of threads is created, the next threadtask to be populated,
+		 * - encoder->private_->next_thread is the number of the next threadtask to be populated,
 		 *    or, when all threadtasks have been populated once, the next threadtask that needs
 		 *    to finish and thus reused.
 		 * - encoder->private_->next_threadtask is the number of the next threadtask that a thread
@@ -3521,13 +3535,7 @@ FLAC__bool process_frame_(FLAC__StreamEncoder *encoder, FLAC__bool is_last_block
 		 * NOTE: thread no. 0 and threadtask no. 0 are reserved for non-threaded operations, so next_thread
 		 * and next_threadtask start at 1
 		 */
-		if(encoder->private_->num_created_threads < encoder->protected_->num_threads) {
-			/* Create a new thread */
-			FLAC__thrd_create(&encoder->private_->thread[encoder->private_->next_thread],
-					process_frame_thread_, encoder);
-			encoder->private_->num_created_threads++;
-		}
-		else if(encoder->private_->num_started_threadtasks == encoder->private_->num_threadtasks) {
+		if(encoder->private_->num_started_threadtasks == encoder->private_->num_threadtasks) {
 			/* If the first task in the queue is still running, check whether there is enough work
 			 * left in the queue. If there is, start on some
 			 * First, check whether the mutex for the next due task is locked or free. If it is free (and thus acquired now) and
