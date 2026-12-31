@@ -858,6 +858,24 @@ rm -rf $in_dir $out_dir
 # test --cue
 ############################################################################
 
+############################################################################
+# test --skip with raw input of unknown size
+############################################################################
+
+echo $ECHO_N "testing --skip=# (encode) with raw input from a pipe... " $ECHO_C
+cat 50c.raw | run_flac $raw_eopt --skip=10 --stdout - > z50c.skip10.pipe.flac || die "ERROR generating FLAC file"
+run_flac $raw_dopt -o z50c.skip10.pipe.raw z50c.skip10.pipe.flac || die "ERROR decoding FLAC file"
+cmp 50c.skip10.raw z50c.skip10.pipe.raw || die "ERROR: file mismatch"
+rm -f z50c.skip10.pipe.flac z50c.skip10.pipe.raw
+echo OK
+
+echo $ECHO_N "testing --skip=# (encode) past the end of raw input from a pipe... " $ECHO_C
+if cat 50c.raw | run_flac $raw_eopt --skip=1000 --stdout - > z50c.skip1000.pipe.flac ; then
+	die "ERROR: it should have failed but didn't"
+fi
+rm -f z50c.skip1000.pipe.flac
+echo OK
+
 #
 # create the cue sheet
 #

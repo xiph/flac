@@ -1027,6 +1027,11 @@ int flac__encode_file(FILE *infile, FLAC__off_t infilesize, const char *infilena
 					flac__utils_printf(stderr, 1, "%s: ERROR: value of --skip is too large\n", encoder_session.inbasefilename, encoder_session.info.bits_per_sample-encoder_session.info.shift);
 					return EncoderSession_finish_error(&encoder_session);
 				}
+				if(infilesize < 0) {
+					/* input size is unknown, e.g. when reading from a pipe. Running out of input is handled when skipping */
+					encoder_session.total_samples_to_encode = 0;
+					break;
+				}
 				if(skip > total_samples_in_input || (skip * encoder_session.info.bytes_per_wide_sample) > (FLAC__uint64)infilesize) {
 					flac__utils_printf(stderr, 1, "%s: ERROR: value of --skip exceeds input size\n", encoder_session.inbasefilename, encoder_session.info.bits_per_sample-encoder_session.info.shift);
 					return EncoderSession_finish_error(&encoder_session);
