@@ -416,11 +416,14 @@ static FLAC__bool get_sample_info_wave(EncoderSession *e, encode_options_t optio
 					flac__utils_printf(stderr, 1, "%s: ERROR: invalid WAVEFORMATEXTENSIBLE chunk with wValidBitsPerSample (%u) > wBitsPerSample (%u)\n", e->inbasefilename, (uint32_t)x, bps);
 					return false;
 				}
-				/* Container width must be a non-zero multiple of 8 or
-				 * bytes_per_wide_sample becomes 0 and later divides crash. */
+				/* bps is supposed to be a whole number of bytes. When it is not,
+				 * warn like other format warnings, and fail only if warnings are
+				 * treated as errors. bytes_per_wide_sample below rounds the
+				 * container width up so it cannot become 0 and crash later. */
 				if(bps < 8 || (bps % 8) != 0) {
-					flac__utils_printf(stderr, 1, "%s: ERROR: invalid WAVEFORMATEXTENSIBLE chunk with wBitsPerSample (%u) not a multiple of 8\n", e->inbasefilename, bps);
-					return false;
+					flac__utils_printf(stderr, 1, "%s: WARNING: WAVEFORMATEXTENSIBLE chunk with wBitsPerSample (%u) not a multiple of 8\n", e->inbasefilename, bps);
+					if(e->treat_warnings_as_errors)
+						return false;
 				}
 				shift = bps - (uint32_t)x;
 				/* channel mask */
@@ -442,7 +445,7 @@ static FLAC__bool get_sample_info_wave(EncoderSession *e, encode_options_t optio
 				data_bytes -= 26;
 			}
 
-			e->info.bytes_per_wide_sample = channels * (bps / 8);
+			e->info.bytes_per_wide_sample = channels * ((bps + 7) / 8);
 
 			/* skip any extra data in the fmt chunk */
 			if(!fskip_ahead(e->fin, data_bytes)) {
