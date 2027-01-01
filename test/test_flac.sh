@@ -858,6 +858,24 @@ rm -rf $in_dir $out_dir
 # test --cue
 ############################################################################
 
+############################################################################
+# test multithreaded encoding when no threads can be created
+############################################################################
+
+# The limit counts all processes and threads of the current user, so creating
+# threads fails. It has no effect for root or on systems where it only counts
+# processes, there this only checks regular multithreaded encoding. The shell
+# option is -u for most shells, but -p for dash.
+echo $ECHO_N "testing multithreaded encoding with a limit on the number of threads... " $ECHO_C
+run_flac --force --verify $raw_eopt -j1 -o nothreads1.flac noise.raw || die "ERROR generating FLAC file"
+(
+	ulimit -u 1 2>/dev/null || ulimit -p 1 2>/dev/null || true
+	exec flac${EXE} $TOTALLY_SILENT --force --verify $raw_eopt -j4 -o nothreads4.flac noise.raw
+) || die "ERROR encoding with a limit on the number of threads"
+cmp nothreads1.flac nothreads4.flac || die "ERROR: file mismatch"
+rm -f nothreads1.flac nothreads4.flac
+echo OK
+
 #
 # create the cue sheet
 #
